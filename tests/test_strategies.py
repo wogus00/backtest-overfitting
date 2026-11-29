@@ -1,4 +1,4 @@
-"""Trade-level checks for the CSCV_3.py conventions, independent of Sharpe."""
+"""Trade-level checks for monthly entries, holding periods, and stop losses."""
 from pathlib import Path
 import tempfile
 import unittest
@@ -6,8 +6,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from backtest_overfitting.strategies import (generate_strategy_configurations, generate_strategy_returns,
-                        generate_strategy_returns_old, run_seasonal_strategy)
+from backtest_overfitting.strategies import (
+    generate_strategy_configurations, generate_strategy_returns, run_seasonal_strategy,
+)
 
 
 class SeasonalTradeTests(unittest.TestCase):
@@ -26,7 +27,7 @@ class SeasonalTradeTests(unittest.TestCase):
     def test_stop_uses_previous_pnl_and_can_reenter_after_profitable_exit(self):
         prices = self.prices([0., 0., -2., 5., 9., 10.])
         # The loss at index 2 is checked at index 3, which still earns exit P&L.
-        # That gain permits re-entry (recorded zero) at index 4 in the source.
+        # That gain permits re-entry (recorded zero) at index 4.
         expected = [np.nan, 0., -2., 7., 0., 1.]
         np.testing.assert_allclose(run_seasonal_strategy(prices, 3, 4, -1, 1), expected)
         # Equality also closes the position; a wider fixed-sigma stop does not.
@@ -37,12 +38,12 @@ class SeasonalTradeTests(unittest.TestCase):
     def test_first_month_offset_and_monthly_reset_with_open_position(self):
         prices = self.prices(np.arange(65, dtype=float))
         actual = run_seasonal_strategy(prices, 1, 20, -10, 1)
-        # Source first-month numbering starts at 2, so there is no January day 1.
+        # January entry numbering starts at 2 for these dates.
         self.assertTrue(actual.loc["2020-01"].isna().all())
         self.assertEqual(actual.loc["2020-02-03"], 0.)
         self.assertEqual(actual.loc["2020-03-02"], 1.)
         self.assertEqual(actual.loc["2020-03-03"], 1.)
-        # A reference date at the first price row is skipped by the source loop.
+        # Position updates start at the second price row.
         first_row_entry = run_seasonal_strategy(prices, 2, 4, -10, 1)
         self.assertTrue(first_row_entry.loc["2020-01"].isna().all())
         self.assertEqual(first_row_entry.loc["2020-02-04"], 0.)
@@ -65,7 +66,6 @@ class SeasonalTradeTests(unittest.TestCase):
         self.assertTrue(pnl.index.equals(prices.index))
         np.testing.assert_array_equal(pnl[10].notna(), [False, True, True, True, False, False])
         np.testing.assert_allclose(pnl[10], [np.nan, 0., 3., -2., np.nan, np.nan])
-        pd.testing.assert_frame_equal(pnl, generate_strategy_returns_old(prices, configs))
         observed_grid = generate_strategy_configurations(prices.index)
         self.assertEqual(set(observed_grid.entry_day), set(range(2, 8)))
         with tempfile.TemporaryDirectory() as directory:

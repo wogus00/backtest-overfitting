@@ -5,7 +5,7 @@ from . import paths
 from .synthetic_data import random_walk, random_walk_seasonal, simulation_dates
 from .strategies import generate_strategy_configurations, generate_strategy_returns
 from .performance_metrics import sharpe_ratio, column_sharpe_ratios, evaluate_pnl_strategies, calendar_day_weights
-from .cscv import cscv, split_blocks
+from .cscv import DEFAULT_BLOCKS, cscv, split_blocks
 from .overfit_statistics import performance_degradation, stochastic_dominance, compute_pbo, probability_of_loss
 from .cscv_validation import (validate_effect_of_S, 
                              validate_effect_of_N, 
@@ -68,14 +68,14 @@ def score_columns(matrix, metric=sharpe_ratio):
 
     return scores
 
-def run_cscv(returns, S=8, metric=None):
+def run_cscv(returns, S=DEFAULT_BLOCKS, metric=None):
     if metric is None:
         results = cscv(returns.to_numpy(), S=S,
                        calendar_days=calendar_day_weights(returns.index))
         eligibility = results.attrs["eligibility"]
         eligibility["strategy_id"] = returns.columns.to_numpy()[eligibility.column_index]
     else:
-        # Explicit custom metrics retain the original finite-return interface.
+        # Custom metrics score finite returns.
         results = cscv(returns.to_numpy(), S=S,
                        metric=lambda matrix: score_columns(matrix, metric=metric))
 
@@ -110,7 +110,7 @@ def run_validation(
     returns,
     S_values,
     N_values,
-    S=8,
+    S=DEFAULT_BLOCKS,
     estimated_pbo=None,
     reference_pbo=None,
 ):
@@ -174,7 +174,7 @@ def save_results(
     return output_dir
 
 
-def main(experiment_name, n_times=1, real_data=False, base_seed=1, S=8, n_days=1000):
+def main(experiment_name, n_times=1, real_data=False, base_seed=42, S=DEFAULT_BLOCKS, n_days=1000):
     import json
 
     if real_data:
@@ -192,14 +192,14 @@ def main(experiment_name, n_times=1, real_data=False, base_seed=1, S=8, n_days=1
         get_prices(current_data, seed=seed, n_days=n_days)
         configurations, ordinary, seasonal = get_strategies(current_processed, current_data)
         metadata = dict(experiment=experiment_name, seed=seed, S=S, T=n_days, sigma=1., units="price_unit_pnl",
-                        source="https://www.quantresearch.org/CSCV_3.py.txt",
-                        calendar="Monday-Thursday from 2000-01-01 (literal source)",
+                        calendar="Monday-Thursday from 2000-01-01",
                         rng="random.Random(seed).gauss; paired shocks across scenarios",
-                        seasonality="source numBusinessDays <= 5; shift 0.25 sigma",
+                        seasonality="0.25 sigma when one plus the number of weekdays strictly "
+                                    "between month start and the observation date is at most five",
                         annualization="365.25; each row owns days until the next row; last row owns one day",
                         eligibility="fixed universe with >2 records and positive variance in every half-split",
                         dominance_benchmark="mean OOS Sharpe across eligible strategies per split",
-                        reproduction="source-style simulation; original figure seed and CSCV conventions unverified")
+                        reproduction="Paper figure seed and CSCV conventions are unverified")
         current_results.mkdir(parents=True, exist_ok=True)
         (current_results / "experiment.json").write_text(json.dumps(metadata, indent=2) + "\n")
         for name, pnl in (("no_signal", ordinary), ("seasonal", seasonal)):
@@ -226,11 +226,11 @@ def main(experiment_name, n_times=1, real_data=False, base_seed=1, S=8, n_days=1
 def cli():
     import argparse
 
-    parser = argparse.ArgumentParser(description="Run the source-style seasonal P&L experiment.")
-    parser.add_argument("--experiment", default="paper_source_S8")
-    parser.add_argument("--seed", type=int, default=1)
+    parser = argparse.ArgumentParser(description="Run the no-signal and seasonal P&L experiments.")
+    parser.add_argument("--experiment", default="demo_experiment")
+    parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n-times", type=int, default=1)
-    parser.add_argument("--S", type=int, default=8)
+    parser.add_argument("--S", type=int, default=DEFAULT_BLOCKS)
     parser.add_argument("--n-days", type=int, default=1000)
     args = parser.parse_args()
     main(args.experiment, n_times=args.n_times, base_seed=args.seed, S=args.S, n_days=args.n_days)

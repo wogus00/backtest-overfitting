@@ -1,8 +1,10 @@
+from math import comb
+
 import numpy as np
 import pandas as pd
-from .cscv import split_blocks, generate_combinations
+from .cscv import DEFAULT_BLOCKS, generate_combinations, split_blocks
 
-def create_time_blocks(strategy_matrix, S=8):
+def create_time_blocks(strategy_matrix, S=DEFAULT_BLOCKS):
     """
     Divide the strategy-return matrix into S
     non-overlapping, contiguous time blocks.
@@ -66,40 +68,6 @@ def generate_cscv_combinations(blocks):
     return splits
 
 #################################################################################################################################################
-
-
-def calculate_column_sharpes(return_matrix):
-    """
-    Legacy finite daily-return Sharpe; not the masked P&L experiment scorer.
-
-    Each column represents one strategy.
-    """
-
-    # Calculate the mean return of each strategy
-    mean_returns = return_matrix.mean(axis=0)
-
-    # Calculate standard deviation for each strategy
-    volatility = return_matrix.std(axis=0, ddof=1)
-
-    # Calculate annualized Sharpe Ratios
-    sharpes = (
-        mean_returns / volatility
-    ) * np.sqrt(252)
-
-    # Replace infinite values with missing values
-    sharpes = sharpes.replace(
-        [np.inf, -np.inf],
-        np.nan
-    )
-
-    return sharpes
-
-
-##############################################################################################################################################################################
-
-
-
-from math import comb
 
 
 def validate_effect_of_S(strategy_matrix, S_values=None):
@@ -210,7 +178,7 @@ def validate_effect_of_N(strategy_matrix, N_values=None):
 ######################################################################################################################
 
 
-def validate_temporal_dependence(strategy_matrix, S=8):
+def validate_temporal_dependence(strategy_matrix, S=DEFAULT_BLOCKS):
     """
     Verify that CSCV preserves chronological order
     within each contiguous time block.
@@ -265,75 +233,6 @@ def validate_temporal_dependence(strategy_matrix, S=8):
 
 
 #####################################################################################################################
-
-
-def validate_autocorrelation_preservation(
-    T=1000,
-    S=8,
-    phi=0.7,
-    seed=42
-):
-    """
-    Custom AR(1) demonstration, not an experiment specified in the main PDF.
-    Measures only genuine adjacent pairs, not correlations across block gaps.
-    """
-
-    if not np.isfinite(phi) or abs(phi) >= 1:
-        raise ValueError("Stationary AR(1) requires finite abs(phi) < 1.")
-    # STEP 1: Generate reproducible random shocks
-    rng = np.random.default_rng(seed)
-    shocks = rng.normal(0, 1, T + 200)
-
-    # STEP 2: Generate AR(1) observations
-    series = np.zeros(T + 200)
-
-    for t in range(1, len(series)):
-        series[t] = phi * series[t - 1] + shocks[t]
-
-    # Remove burn-in observations
-    series = pd.Series(series[200:])
-
-    # STEP 3: Create CSCV blocks
-    blocks = create_time_blocks(
-        pd.DataFrame({"returns": series}),
-        S=S
-    )
-
-    splits = generate_cscv_combinations(blocks)
-
-    # STEP 4: Calculate original autocorrelation
-    original_acf = series.autocorr(lag=1)
-
-    # STEP 5: Calculate autocorrelation in each CSCV IS sample
-    cscv_acfs = []
-
-    for is_idx, _ in splits:
-        # Exclude artificial adjacent pairs across block gaps
-        left_idx = is_idx[:-1]
-        right_idx = is_idx[1:]
-        consecutive = (right_idx - left_idx) == 1
-
-        x = series.iloc[left_idx[consecutive]].to_numpy()
-        y = series.iloc[right_idx[consecutive]].to_numpy()
-        if len(x) < 2 or np.ptp(x) == 0 or np.ptp(y) == 0:
-            raise ValueError("Each IS split needs at least two nonconstant adjacent pairs for ACF.")
-
-        cscv_acfs.append(np.corrcoef(x, y)[0, 1])
-
-    # STEP 6: Shuffle individual observations
-    shuffled = pd.Series(rng.permutation(series.to_numpy()))
-    shuffled_acf = shuffled.autocorr(lag=1)
-
-    return pd.DataFrame([{
-        "original_acf": original_acf,
-        "mean_cscv_acf": np.mean(cscv_acfs),
-        "shuffled_acf": shuffled_acf,
-        "true_phi": phi,
-        "S": S
-    }])
-
-
-#############################################################################
 
 
 def validate_pbo_accuracy(estimated_pbo, reference_pbo):
@@ -393,85 +292,12 @@ def validate_pbo_accuracy(estimated_pbo, reference_pbo):
 ################################################################################
 
 
-def validate_model_free(T=1000, N=100, S=8, seed=42):
-    """
-    Custom sampling demonstration, not the paper's model-free validation.
-
-    This tests input compatibility and sampling
-    invariance, not PBO estimation accuracy.
-    """
-
-    # STEP 1: Initialize reproducible random generator
-    rng = np.random.default_rng(seed)
-
-    # STEP 2: Generate three different return matrices
-    datasets = {
-        "Normal": rng.normal(
-            loc=0.0,
-            scale=0.01,
-            size=(T, N)
-        ),
-
-        "Student_t": rng.standard_t(
-            df=5,
-            size=(T, N)
-        ) * 0.01,
-
-        "Skewed": (
-            rng.exponential(
-                scale=0.01,
-                size=(T, N)
-            ) - 0.01
-        )
-    }
-
-    results = []
-
-    # STEP 3: Apply identical CSCV sampling to each dataset
-    for distribution, returns in datasets.items():
-
-        # Convert returns into a DataFrame
-        matrix = pd.DataFrame(returns)
-
-        # Create contiguous blocks
-        blocks = create_time_blocks(matrix, S=S)
-
-        # Generate symmetric IS/OOS combinations
-        splits = generate_cscv_combinations(blocks)
-
-        # Check the first split
-        is_idx, oos_idx = splits[0]
-
-        # Confirm the structure is valid
-        no_overlap = (
-            len(np.intersect1d(is_idx, oos_idx)) == 0
-        )
-
-        complete_split = (
-            len(is_idx) + len(oos_idx) == T
-        )
-
-        results.append({
-            "distribution": distribution,
-            "T": matrix.shape[0],
-            "N": matrix.shape[1],
-            "S": S,
-            "n_splits": len(splits),
-            "no_overlap": no_overlap,
-            "complete_split": complete_split
-        })
-
-    return pd.DataFrame(results)
-
-
-####################################################################################################################
-
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="Section 4 structural diagnostics, not PBO accuracy tests.")
     parser.add_argument("returns", help="Path to a saved strategy-return Parquet matrix")
-    parser.add_argument("--S", type=int, default=8)
+    parser.add_argument("--S", type=int, default=DEFAULT_BLOCKS)
     args = parser.parse_args()
     matrix = pd.read_parquet(args.returns)
     print("Effect of S (theoretical):")
