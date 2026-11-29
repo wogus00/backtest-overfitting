@@ -1,6 +1,6 @@
 """Plot saved Sharpe experiments, replaying OOS scoring for pooled dominance.
 
-Run: python -m backtest_overfitting.plot --experiment paper_source_S8 --seed 1
+Run: python -m backtest_overfitting.plot --experiment demo_experiment --seed 42
 Requires numpy, pandas, pyarrow, and matplotlib.
 """
 import argparse
@@ -17,11 +17,10 @@ def require_finite(frame, columns, label):
         raise ValueError(f"{label}: expected nonempty, finite {columns}")
 
 
-def pooled_dominance(returns, saved_cscv, S, is_pnl):
+def pooled_dominance(returns, saved_cscv, S):
     """Pool individual scores across every OOS split of the saved universe."""
     from .cscv import split_blocks, generate_combinations
-    from .performance_metrics import (calendar_day_weights, column_pnl_sharpe_ratios,
-                                     column_sharpe_ratios)
+    from .performance_metrics import calendar_day_weights, column_pnl_sharpe_ratios
     from .overfit_statistics import stochastic_dominance
     from tqdm import tqdm
 
@@ -32,13 +31,12 @@ def pooled_dominance(returns, saved_cscv, S, is_pnl):
     if not returns.columns.is_unique or not saved_cscv.strategy_id.isin(returns.columns).all():
         raise ValueError("Saved winners must belong to the fixed strategy universe.")
     winners = returns.columns.get_indexer(saved_cscv.strategy_id)
-    days = np.split(calendar_day_weights(returns.index), S) if is_pnl else None
+    days = np.split(calendar_day_weights(returns.index), S)
     # shortcut: pooled scores live in RAM; use disk-backed sorting if large S exceeds memory.
     pooled = np.empty((len(combinations), returns.shape[1]))
     for split, (_, oos) in enumerate(tqdm(combinations, desc="Pooling OOS scores", unit="split")):
         sample = np.vstack([blocks[i] for i in oos])
-        scores = (column_pnl_sharpe_ratios(sample, sum(days[i].sum() for i in oos))
-                  if is_pnl else column_sharpe_ratios(sample))
+        scores = column_pnl_sharpe_ratios(sample, sum(days[i].sum() for i in oos))
         if not np.isfinite(scores).all():
             raise ValueError(f"Split {split}: undefined OOS scores in the saved universe.")
         if (not np.isclose(scores[winners[split]], saved_cscv.performance_oos.iloc[split], rtol=1e-10, atol=1e-12)
@@ -57,8 +55,12 @@ def pooled_dominance(returns, saved_cscv, S, is_pnl):
 
 
 def load_dataset(experiment, seed, name):
+    from .performance_metrics import pnl_sharpe_ratio
+
     scores = paths.tables_dir(experiment, seed) / name / "sharpe"
     cscv = pd.read_parquet(scores / "cscv.parquet")
+    if "oos_total_pnl" not in cscv:
+        raise ValueError(f"{name}: expected price-unit P&L results. Run make reproduce.")
     performance = pd.read_parquet(scores / "performance.parquet")
     summary = pd.read_csv(scores / "summary.csv").iloc[0]
     require_finite(cscv, ["performance_is", "performance_oos", "logit"], name)
@@ -74,26 +76,20 @@ def load_dataset(experiment, seed, name):
         paths.data_dir(experiment, seed) / f"{name}.parquet"
     )
     prices = price_frame["price"]
-    is_pnl = "oos_total_pnl" in cscv
     if len(prices) != len(returns) or not returns.index.is_unique:
         raise ValueError(f"{name}: prices and return dates do not align")
-    if is_pnl:
-        from .performance_metrics import pnl_sharpe_ratio
-        if "date" not in price_frame or not returns.index.equals(pd.DatetimeIndex(price_frame["date"])):
-            raise ValueError(f"{name}: stored price dates do not match P&L dates")
-        require_finite(returns[[sid]].dropna(), [sid], name)
-        expected = pnl_sharpe_ratio(returns[sid], returns.index[0], returns.index[-1])
-        if not np.isclose(best["sharpe"], expected):
-            raise ValueError(f"{name}: full-sample Sharpe disagrees with recorded P&L")
-        eligibility = pd.read_parquet(scores / "eligibility.parquet")
-        ids = eligibility.loc[eligibility.eligible, "strategy_id"]
-        if set(performance.strategy_id) != set(ids) or not cscv.strategy_id.isin(ids).all():
-            raise ValueError(f"{name}: inconsistent eligible strategy universe")
-        if not cscv.n_strategies.eq(len(ids)).all():
-            raise ValueError(f"{name}: inconsistent CSCV strategy count")
-    else:
-        require_finite(returns, [sid], name)
-        ids = returns.columns
+    if "date" not in price_frame or not returns.index.equals(pd.DatetimeIndex(price_frame["date"])):
+        raise ValueError(f"{name}: stored price dates do not match P&L dates")
+    require_finite(returns[[sid]].dropna(), [sid], name)
+    expected = pnl_sharpe_ratio(returns[sid], returns.index[0], returns.index[-1])
+    if not np.isclose(best["sharpe"], expected):
+        raise ValueError(f"{name}: full-sample Sharpe disagrees with recorded P&L")
+    eligibility = pd.read_parquet(scores / "eligibility.parquet")
+    ids = eligibility.loc[eligibility.eligible, "strategy_id"]
+    if set(performance.strategy_id) != set(ids) or not cscv.strategy_id.isin(ids).all():
+        raise ValueError(f"{name}: inconsistent eligible strategy universe")
+    if not cscv.n_strategies.eq(len(ids)).all():
+        raise ValueError(f"{name}: inconsistent CSCV strategy count")
     require_finite(prices.to_frame(), ["price"], name)
     splits = [s for s in range(2, 34, 2) if math.comb(s, s // 2) == len(cscv)]
     if len(splits) != 1 or len(returns) % splits[0]:
@@ -106,12 +102,11 @@ def load_dataset(experiment, seed, name):
         raise ValueError(f"{name}: saved negative-Sharpe probability disagrees")
     if "probability_of_loss" in summary and not np.isclose(loss, summary["probability_of_loss"]):
         raise ValueError(f"{name}: paper loss probability disagrees with OOS scores")
-    dominance, dominance_summary = pooled_dominance(returns[ids], cscv, splits[0], is_pnl)
+    dominance, dominance_summary = pooled_dominance(returns[ids], cscv, splits[0])
     return dict(cscv=cscv, dominance=dominance, summary=summary, best=best,
                 dominance_summary=dominance_summary,
                 returns=returns[sid], prices=prices.to_numpy(),
-                T=len(returns), N=int(cscv.n_strategies.iloc[0]) if is_pnl else returns.shape[1],
-                S=splits[0], is_pnl=is_pnl)
+                T=len(returns), N=len(ids), S=splits[0])
 
 
 # Keep consistent serif typography across saved plots.
@@ -133,22 +128,21 @@ BOX = dict(boxstyle="round,pad=0.25,rounding_size=0.08", facecolor="white",
 
 def plot_backtest(ax, data):
     import matplotlib.dates as mdates
+    from scipy.stats import kurtosis, skew
 
     returns = data["returns"]
-    is_pnl = data.get("is_pnl", False)
-    cumulative = returns.fillna(0.).cumsum() if is_pnl else 100 * ((1 + returns).cumprod() - 1)
+    cumulative = returns.fillna(0.).cumsum()
     ax.plot(returns.index, cumulative,
             color="blue", label="Strategy")
     prices_ax = ax.twinx()
-    underlying = data["prices"] if is_pnl else data["prices"] - data["prices"][0]
-    prices_ax.plot(returns.index, underlying,
+    prices_ax.plot(returns.index, data["prices"],
                    color="green", linestyle=":", linewidth=.5, label="Underlying")
     prices_ax.set_ylabel("Prices")
     prices_ax.tick_params(left=False)
     # Keep the twin-axis price curve behind the callout and legend.
     ax.set_zorder(prices_ax.get_zorder() + 1)
     ax.patch.set_visible(False)
-    ax.set_ylabel("Cumulative P&L (price units)" if is_pnl else "Performance (%)")
+    ax.set_ylabel("Cumulative P&L (price units)")
     ax.set_title("Backtested performance")
     ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=[3, 9]))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
@@ -156,18 +150,11 @@ def plot_backtest(ax, data):
     ax.margins(x=.02)
     # PSR in the paper's callout is a z statistic, not the saved PSR probability.
     observations = returns.dropna()
-    if is_pnl:
-        from scipy.stats import skew, kurtosis
-        sr = observations.mean() / observations.std(ddof=0)
-        variance = 1 - skew(observations) * sr + (kurtosis(observations, fisher=False) - 1) * sr**2 / 4
-    else:
-        sr = returns.mean() / returns.std(ddof=1)
-        variance = 1 - returns.skew() * sr + (returns.kurt() + 2) * sr**2 / 4
+    sr = observations.mean() / observations.std(ddof=0)
+    variance = 1 - skew(observations) * sr + (kurtosis(observations, fisher=False) - 1) * sr**2 / 4
     psr_stat = sr * np.sqrt(len(observations) - 1) / np.sqrt(variance) if variance > 0 else np.nan
-    annotation = f"SR={data['best']['sharpe']:.2f} PSR={psr_stat:.2f}"
-    if is_pnl:
-        frequency = len(observations) * 365.25 / ((returns.index[-1] - returns.index[0]).days + 1)
-        annotation += f" Freq={frequency:.2f}"
+    frequency = len(observations) * 365.25 / ((returns.index[-1] - returns.index[0]).days + 1)
+    annotation = f"SR={data['best']['sharpe']:.2f} PSR={psr_stat:.2f} Freq={frequency:.2f}"
     ax.text(.04, .94, annotation, transform=ax.transAxes, va="top", bbox=BOX)
     lines = ax.get_lines() + prices_ax.get_lines()
     legend = ax.legend(lines, [line.get_label() for line in lines], loc="center left")
@@ -243,8 +230,8 @@ def plot_dominance(ax, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--experiment", default="paper_source_S8")
-    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--experiment", default="demo_experiment")
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     plot_experiment(args.experiment, args.seed)
 

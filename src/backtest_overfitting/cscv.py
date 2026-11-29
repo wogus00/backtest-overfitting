@@ -7,7 +7,10 @@ from scipy.stats import rankdata
 from .performance_metrics import column_sharpe_ratios, column_pnl_sharpe_ratios
 
 
-def split_blocks(M, S=16):
+DEFAULT_BLOCKS = 10
+
+
+def split_blocks(M, S=DEFAULT_BLOCKS):
     """Divide the T x N strategy-return matrix into S blocks."""
     M = np.asarray(M)
     if M.ndim != 2 or M.shape[1] == 0:
@@ -20,7 +23,7 @@ def split_blocks(M, S=16):
     return list(np.split(M, S, axis=0))
 
 
-def generate_combinations(S=16):
+def generate_combinations(S=DEFAULT_BLOCKS):
     """S/2 IS blocks."""
     results = []
     block_indices = range(S)
@@ -60,7 +63,7 @@ def compute_logit(relative_rank):
 
 
 
-def cscv(M, S=16, metric=None, calendar_days=None):
+def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
     """
     Run CSCV using a specified performance metric.
 

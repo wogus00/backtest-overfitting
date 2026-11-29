@@ -18,7 +18,7 @@ class SyntheticDataTests(unittest.TestCase):
                 random_walk(n_days=3, initial_price=100.), [101., 98., 99.])
 
     def test_seasonal_shift_restarts_each_month_and_scales_with_sigma(self):
-        # Literal source calendar and numBusinessDays convention, January 2000.
+        # Weekday counts and seasonal shifts for January 2000.
         for sigma in (1., 2.):
             ordinary = random_walk(n_days=30, sigma=sigma, seed=7)
             seasonal = random_walk_seasonal(n_days=30, sigma=sigma, seed=7)
@@ -30,7 +30,7 @@ class SyntheticDataTests(unittest.TestCase):
         self.assertEqual(len(random_walk_seasonal()), 1000)
 
 
-    def test_literal_source_calendar_and_seeded_gaussian_stream(self):
+    def test_simulation_calendar_and_seeded_gaussian_stream(self):
         from random import Random
         import datetime as dt
         dates = simulation_dates(1000)
