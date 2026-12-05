@@ -11,8 +11,46 @@ from backtest_overfitting.main import get_prices, get_strategies
 from ras.pbo_comparison import compare_pbo_and_ras
 
 
+def plot_winning_sharpe(baseline):
+    """Compare the mean winning Sharpe before and after RAS on the 20 paired markets."""
+    metrics = ["best_empirical_sharpe", "best_adjusted_bound"]
+    sweep = baseline.loc[baseline["seed"].between(0, 19)]
+    means = sweep.groupby("scenario")[metrics].mean()
+    paper = "#F8F7F2"
+    figure = Figure(figsize=(11.2, 4), facecolor=paper)
+    ax = figure.subplots()
+    ax.set_facecolor(paper)
+    ax.grid(axis="y", color="#D9E1DD", linewidth=0.6)
+    ax.set_axisbelow(True)
+    ax.axhline(0, color="#63767A", linewidth=1.2)
+
+    for scenario, label, color, marker, lift in (
+        ("no_signal", "No signal", "#89501F", "s", -3),
+        ("seasonal", "Seasonal signal", "#075E57", "o", 3),
+    ):
+        raw, adjusted = means.loc[scenario]
+        ax.plot([0, 1], [raw, adjusted], label=label, color=color,
+                marker=marker, markersize=7, linewidth=2.5)
+        # Put values beyond the line endpoints so they stay clear of both series.
+        for x, value, dx, align in ((0, raw, -11, "right"), (1, adjusted, 11, "left")):
+            ax.annotate(f"{value:+.3f}".replace("-", "−"), (x, value),
+                        xytext=(dx, lift), textcoords="offset points",
+                        ha=align, va="center", color=color, weight="bold", fontsize=15,
+                        bbox={"facecolor": paper, "edgecolor": "none", "pad": 1})
+
+    ax.set(xlim=(-0.24, 1.24), ylim=(-0.57, 0.23))
+    ax.set_xticks([0, 1], ["Raw Sharpe", "After RAS"], weight="bold")
+    ax.set_yticks([-0.4, -0.2, 0, 0.2])
+    ax.tick_params(axis="both", length=0, pad=8, labelsize=14, colors="#203D46")
+    ax.spines[:].set_visible(False)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.03), ncol=2,
+              frameon=False, fontsize=14, handlelength=1.8)
+    figure.subplots_adjust(left=0.075, right=0.975, top=0.82, bottom=0.16)
+    return figure
+
+
 def save_comparison(results, output_dir):
-    """Write the seed-level table and a paired figure for the 10-block replication."""
+    """Write the seed-level table and the figures for the 10-block replication."""
     baseline = results.loc[results["S"] == 10]
     figure = Figure(figsize=(9.2, 4.3), facecolor="white")
     pbo_axis, ras_axis = figure.subplots(1, 2)
@@ -46,10 +84,13 @@ def save_comparison(results, output_dir):
     with TemporaryDirectory(dir=output_dir) as staging:
         csv = Path(staging) / "ras_pbo_by_seed.csv"
         image = Path(staging) / "ras_pbo_seed_comparison.png"
+        sharpe_image = Path(staging) / "ras_winning_sharpe.png"
         results.to_csv(csv, index=False)
         figure.savefig(image, dpi=180)
+        plot_winning_sharpe(baseline).savefig(sharpe_image, dpi=220)
         csv.replace(output_dir / csv.name)
         image.replace(output_dir / image.name)
+        sharpe_image.replace(output_dir / sharpe_image.name)
 
 
 def main():
@@ -67,7 +108,7 @@ def main():
 
     output_dir = paths.ROOT / "report"
     save_comparison(pd.DataFrame(rows), output_dir)
-    print(f"Saved {len(rows)} comparisons and the 10-block figure to {output_dir}")
+    print(f"Saved {len(rows)} comparisons and the 10-block figures to {output_dir}")
 
 
 if __name__ == "__main__":
