@@ -27,3 +27,7 @@ venv/
 # Personal editor and OS files
 .vscode/
 .DS_Store
+
+# Licensed WRDS data - do not commit
+data/raw/sp500/
+data/processed/sp500/
