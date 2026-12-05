@@ -33,7 +33,8 @@ def prepare_pbo_data_for_ras(returns):
     return X
 
 
-def _ras_metrics(returns, B, delta, sign_seed):
+def summarize_ras(returns, B, delta, sign_seed):
+    """Summarize the search adjustment on a panel of eligible strategies."""
     X = prepare_pbo_data_for_ras(returns)
     result = ras_sharpe(X, B=B, delta=delta, seed=sign_seed)
     bounds = result["lower_bound"]
@@ -57,7 +58,7 @@ def compare_pbo_and_ras(returns, block_counts, B=1000, delta=0.1, sign_seed=42):
         # Block counts can change CSCV eligibility. RAS only depends on the panel.
         if columns not in ras_by_universe:
             eligible_pnl = returns.iloc[:, list(columns)]
-            ras_by_universe[columns] = _ras_metrics(eligible_pnl, B, delta, sign_seed)
+            ras_by_universe[columns] = summarize_ras(eligible_pnl, B, delta, sign_seed)
         rows.append({
             "T": len(returns),
             "S": blocks,
@@ -95,7 +96,7 @@ def run_ras_on_pbo_data(
         results[scenario] = {
             "strategies": returns.shape[1],
             "observations": len(returns),
-            **_ras_metrics(returns, B, delta, seed),
+            **summarize_ras(returns, B, delta, seed),
         }
 
     return pd.DataFrame.from_dict(results, orient="index")

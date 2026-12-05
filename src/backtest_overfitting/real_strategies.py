@@ -20,6 +20,8 @@ def generate_real_strategy_returns(
     calibration_days=252,
     n_days=1000,
     n_strategies=None,
+    *,
+    configurations=None,
 ):
     """
     Apply existing trading strategies to WRDS S&P 500 prices.
@@ -35,7 +37,10 @@ def generate_real_strategy_returns(
         None uses all remaining observations.
     n_strategies : int or None
         Number of configurations selected for a small test.
-        None uses the full original strategy universe.
+        None uses the entire candidate grid.
+    configurations : pandas.DataFrame, optional
+        An existing strategy grid to apply in its original order. The
+        default uses the entry days observed on the real trading calendar.
     """
 
     # Step 1: Load real prices
@@ -71,11 +76,8 @@ def generate_real_strategy_returns(
     if len(test_prices) < 2:
         raise ValueError("Insufficient experiment observations.")
 
-    # Step 4: Generate the same candidate configurations
-    # as the original synthetic PBO implementation
-    configurations = generate_strategy_configurations(
-        test_prices.index
-    )
+    if configurations is None:
+        configurations = generate_strategy_configurations(test_prices.index)
 
     # Step 5: Select configurations for a small integration test.
     # When n_strategies=None, the original full universe

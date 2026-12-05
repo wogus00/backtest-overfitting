@@ -75,16 +75,14 @@ def save_processed_prices(prices, output_path):
     return output_path
 
 
-import wrds
+if __name__ == "__main__":
+    import wrds
 
-print("Connecting to WRDS...")
-
-db = wrds.Connection()
-
-print("Connected successfully!")
-
-print("Available CRSP-related libraries:")
-libraries = db.list_libraries()
-print([lib for lib in libraries if "crsp" in lib.lower()])
-
-db.close()
+    print("Connecting to WRDS...")
+    db = wrds.Connection()
+    try:
+        print("Connected successfully!")
+        print("Available CRSP-related libraries:")
+        print([lib for lib in db.list_libraries() if "crsp" in lib.lower()])
+    finally:
+        db.close()

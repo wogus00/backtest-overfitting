@@ -6,9 +6,11 @@ import unittest
 import numpy as np
 import pandas as pd
 
+from backtest_overfitting.real_strategies import generate_real_strategy_returns
 from backtest_overfitting.strategies import (
     generate_strategy_configurations, generate_strategy_returns, run_seasonal_strategy,
 )
+from backtest_overfitting.synthetic_data import simulation_dates
 
 
 class SeasonalTradeTests(unittest.TestCase):
@@ -72,6 +74,22 @@ class SeasonalTradeTests(unittest.TestCase):
             path = Path(directory) / "pnl.parquet"
             pnl.to_parquet(path)
             pd.testing.assert_frame_equal(pd.read_parquet(path), pnl, check_freq=False)
+
+    def test_real_prices_use_supplied_grid_and_preperiod_stop_scale(self):
+        changes = np.resize([1., -4., 3., 2., -1.], 90)
+        prices = self.prices(100 + changes.cumsum()).rename("price").rename_axis("date")
+        grid = generate_strategy_configurations(simulation_dates(80))
+        grid = grid.query("entry_day == 3 and holding_period == 4 and stop_loss == -1").iloc[::-1]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sp500.csv"
+            prices.to_csv(path)
+            used, pnl = generate_real_strategy_returns(
+                path, calibration_days=4, n_days=80, configurations=grid,
+            )
+        expected = generate_strategy_returns(prices.iloc[5:85], grid, sigma=prices.iloc[:5].diff().std())
+        pd.testing.assert_frame_equal(used, grid)
+        self.assertEqual(pnl.columns.tolist(), grid.strategy_id.tolist())
+        pd.testing.assert_frame_equal(pnl, expected, check_freq=False)
 
 
     def test_invalid_prices_rules_and_duplicate_ids_are_rejected(self):

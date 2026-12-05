@@ -77,6 +77,21 @@ and P&L in `data/processed/`, and tables, figures, and experiment metadata in
 directories. Run `make reproduce` with the demo settings before opening the
 walkthrough in the project's Jupyter kernel. [Walkthrough](notebooks/walkthrough.ipynb)
 
+With the WRDS S&P 500 CSV in `data/raw/sp500/sp500_wrds.csv`, run
+`python scripts/04_compare_sp500_pbo.py` for the historical comparison.
+The first 252 daily index changes set the stop-loss scale. The next 1,000
+trading sessions supply the P&L for the simulation's strategy grid. The
+script saves the matched panel in `data/processed/sp500/returns/`, the
+CSCV splits in `results/replication/sp500/matched/`, and a comparison with
+the 20 simulated markets per scenario. [PBO comparison](report/sp500_pbo_comparison.csv)
+
+Run `python scripts/05_sp500_pbo_windows.py` to measure PBO and RAS on
+expanding S&P 500 windows with the same rules, start date and ten CSCV blocks.
+RAS uses the same sign draws and confidence setting as the simulated comparison. To
+reproduce the synthetic controls at a given length, use the existing sweep,
+for example `python scripts/02_pbo_sensitivity.py --blocks 10 --n-days 6280 --output results/replication/pbo_t6280.csv`.
+[Historical PBO](report/sp500_pbo_by_window.csv) · [Historical RAS](report/sp500_ras_by_window.csv) · [Simulated PBO](report/simulated_pbo_by_window.csv)
+
 ## 5. Replication results
 
 The demo uses seed 42, 1,000 observations, and 10 blocks, giving 252 CSCV
