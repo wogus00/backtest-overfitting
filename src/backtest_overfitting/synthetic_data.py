@@ -30,6 +30,6 @@ def random_walk_seasonal(n_days=1000, initial_price=0.0, sigma=1.0, seed=42):
     starts = dates.to_numpy(dtype="datetime64[M]").astype("datetime64[D]")
     days = dates.to_numpy(dtype="datetime64[D]")
     # Count weekdays strictly between month start and the observation date, plus one.
-    business_day = 1 + np.maximum(0, np.busday_count(starts + 1, days))
+    business_day = 1 + np.maximum(0, np.busday_count(starts + np.timedelta64(1, "D"), days))
     shift = np.where(business_day <= 5, .25 * sigma, 0.)
     return prices + np.cumsum(shift)

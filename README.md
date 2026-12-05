@@ -88,6 +88,13 @@ the two seasonal trading examples in Section 6. [Bailey et al., Section 6](https
 The seed-42 run reproduces the lower PBO and loss frequency for the seasonal
 signal. The seed and CSCV settings behind the paper figures are unverified.
 
+Section 6 describes adding drift to the first five observations of each month.
+We follow the authors' companion code, which samples prices Monday through
+Thursday and includes Fridays when counting weekdays for the seasonal rule.
+As a result, four or five observations per month receive the drift in our demo.
+The sensitivity sweep uses the same calendar throughout, so the effect of this
+convention on the PBO gaps remains unmeasured. [Paper, Section 6](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf#page=26) · [Companion code](https://www.quantresearch.org/CSCV_3.py.txt)
+
 Example 2 reproduces only part of the paper's dominance result. The seasonal
 winner CDF exceeds the pooled CDF by up to 0.43 percentage points near OOS
 Sharpe 2.16, which rules out first-order dominance. The integral of the pooled
