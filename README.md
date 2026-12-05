@@ -41,57 +41,93 @@ The experiment reports PBO, performance degradation, the frequency of
 negative testing Sharpe ratios, and comparisons of testing performance
 distributions.
 
-## 4. Running an Experiment
+## 4. Reproduction
 
-Create a Python environment and install the project and its dependencies
-from the repository root:
+Create and activate a Python environment from the repository root.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
 ```
 
-Dependencies are defined in `pyproject.toml`. The `dev` extras include Jupyter for running the walkthrough notebook.
+| Step | Command | Entry point |
+| --- | --- | --- |
+| Reproduce the paired demo and figures | `make reproduce` | `scripts/01_reproduce.py` |
+| Measure PBO across seeds and block counts | `make sensitivity` | `scripts/02_pbo_sensitivity.py` |
 
-Source code lives in the `backtest_overfitting` package under `src/`. Shared data and result locations are defined in
-`src/backtest_overfitting/paths.py`.
-After installation, import it in notebooks, for example:
+Make uses `python3` from the active environment. Set `BACKTEST_PYTHON` on the
+make command line to choose a different interpreter. Both numbered scripts
+accept `--help` when invoked with Python. Run the tests with
+`python -m unittest discover -s tests`.
 
-```python
-from backtest_overfitting.cscv import cscv
-```
-
-Individual steps can also be run with
-`.venv/bin/python -m backtest_overfitting.main --help` and
-`.venv/bin/python -m backtest_overfitting.plot --help`.
-
-Edit `configs/config.yaml`:
+The demo reads the following settings from `configs/config.yaml`.
 
 ```yaml
 experiment: demo_experiment
 seed: 42
-blocks: 12
-n_days: 1008
+blocks: 10
+n_days: 1000
 ```
 
-Then run from the repository root:
+The number of blocks must be even and divide the observation count.
+The demo generates simulated prices in `data/raw/`, strategy configurations
+and P&L in `data/processed/`, and tables, figures, and experiment metadata in
+`results/replication/demo_experiment/seed_42/`. Git ignores these generated
+directories. Run `make reproduce` with the demo settings before opening the
+walkthrough in the project's Jupyter kernel. [Walkthrough](notebooks/walkthrough.ipynb)
 
-```bash
-make reproduce
-```
+## 5. Replication results
 
-Outputs for the example above:
+The demo uses seed 42, 1,000 observations, and 10 blocks, giving 252 CSCV
+splits per scenario. OOS denotes out of sample. The paper values refer to
+the two seasonal trading examples in Section 6. [Bailey et al., Section 6](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf#page=25)
 
-- `data/raw/demo_experiment/seed_42/`: original simulated price paths.
-- `data/processed/demo_experiment/seed_42/`: strategy configurations and P&L matrices.
-- `results/replication/demo_experiment/seed_42/tables/`: statistics and diagnostics.
-- `results/replication/demo_experiment/seed_42/figures/comparison.pdf`: visual overview.
-- `results/replication/demo_experiment/seed_42/experiment.json`: settings and simulation conventions.
+| CSCV result | Paper, no signal | Replication, no signal | Paper, seasonal | Replication, seasonal |
+| --- | --- | --- | --- | --- |
+| PBO | 55% | 70.24% (+15.24 pp) | 13% | 5.16% (−7.84 pp) |
+| Negative OOS Sharpe | ≈53% | 68.25% | 13% | 5.56% |
+| IS-to-OOS Sharpe regression slope | Degradation plot (Fig. 7) | −0.672 | Degradation plot (Fig. 11) | −0.636 |
+| Dominance versus overall OOS distribution | Absent (Fig. 9) | Neither order | Reported (Fig. 13) | Second order only |
 
-The number of blocks must be even, and the observation count must be divisible
-by it. For example, use 1,008 observations with 12 or 16 blocks.
+The seed-42 run reproduces the lower PBO and loss frequency for the seasonal
+signal. The seed and CSCV settings behind the paper figures are unverified.
 
+Section 6 describes adding drift to the first five observations of each month.
+We follow the authors' companion code, which samples prices Monday through
+Thursday and includes Fridays when counting weekdays for the seasonal rule.
+As a result, four or five observations per month receive the drift in our demo.
+The sensitivity sweep uses the same calendar throughout, so the effect of this
+convention on the PBO gaps remains unmeasured. [Paper, Section 6](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf#page=26) · [Companion code](https://www.quantresearch.org/CSCV_3.py.txt)
 
-**Results walkthrough:** See [walkthrough.ipynb](notebooks/walkthrough.ipynb)
-for a brief comparison with the paper, including saved tables and plots.
-To execute it locally, first run `demo_experiment` with seed `42`.
+Example 2 reproduces only part of the paper's dominance result. The seasonal
+winner CDF exceeds the pooled CDF by up to 0.43 percentage points near OOS
+Sharpe 2.16, which rules out first-order dominance. The integral of the pooled
+CDF minus the winner CDF supports second-order dominance. Both orders fail
+against the split-mean benchmark used in the paper's formal criterion. The
+pooled benchmark uses every eligible OOS strategy Sharpe across all splits.
+The split-mean benchmark uses one average OOS Sharpe per split. [Section 3.3](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf#page=18) · [Figure 13](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf#page=33)
+
+## 6. PBO sensitivity across seeds and block counts
+
+`make sensitivity` uses seeds 0–19 and (S) values of 4, 8, and 10. The two
+scenarios share random shocks within each seed. Each block count uses the
+same 1,000 observations for that scenario and seed. All runs had 7,600
+eligible strategies. The table gives the mean and observed range of the 20
+seed-level estimates in each scenario.
+
+| Blocks | Splits per seed | No-signal PBO mean (range) | Seasonal PBO mean (range) | Seeds with lower seasonal PBO |
+| --- | --- | --- | --- | --- |
+| 4 | 6 | 57.50% (0–100%) | 10.00% (0–50%) | 19 of 20 |
+| 8 | 70 | 50.57% (14.29–90.00%) | 11.07% (0–50%) | 18 of 20 |
+| 10 | 252 | 50.87% (17.46–80.16%) | 10.73% (0–46.03%) | 18 of 20 |
+
+At 10 blocks, the mean gaps from the paper are −4.13 percentage points
+without a signal and −2.27 with seasonality. Both paper estimates fall within
+the observed seed ranges. Moving from 8 to 10 blocks changes each mean by less
+than half a percentage point. At four blocks, each split accounts for one
+sixth of a seed's PBO estimate.
+
+The sweep writes individual estimates to `results/replication/pbo_sensitivity.csv`
+and grouped counts, means, standard deviations, and ranges to
+`results/replication/pbo_sensitivity_summary.csv`.

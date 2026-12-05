@@ -47,7 +47,6 @@ def pnl_sharpe_ratio(pnl, start_date, end_date):
     observations = pd.Series(pnl, dtype=float).dropna().to_numpy()
     if not np.isfinite(observations).all():
         raise ValueError("Recorded P&L must be finite; only NaN denotes inactivity.")
-    # The reference evaluates only strategies with more than two observations.
     if len(observations) <= 2:
         return np.nan
     volatility = observations.std(ddof=0)

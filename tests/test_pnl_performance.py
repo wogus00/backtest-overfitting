@@ -1,4 +1,4 @@
-"""Full-sample Sharpe checks against the reference evalPerf convention."""
+"""Checks for full-sample Sharpe on calendar-aligned P&L."""
 import unittest
 
 import numpy as np

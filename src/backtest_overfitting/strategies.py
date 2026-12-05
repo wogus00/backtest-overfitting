@@ -23,7 +23,7 @@ def _entry_positions(dates):
     first = dates[0].normalize().replace(day=1)
     interior = pd.date_range(first + pd.Timedelta(days=1),
                              dates[0].normalize() - pd.Timedelta(days=1))
-    # Preserve getRefDates_MonthBusinessDate's extra first-month offset.
+    # The first-month offset is one plus the weekdays between month start and the first observation.
     ordinals[months == months[0]] += 1 + np.count_nonzero(interior.dayofweek < 5)
     return {day: np.flatnonzero(ordinals == day) for day in range(1, 30)}
 
@@ -32,7 +32,7 @@ def generate_strategy_configurations(dates=None):
     """Candidate grid; optional dates exclude entry ordinals never observed.
 
     holding_period is 0..20; stop_loss is a signed sigma multiple (-10..0).
-    Without dates, all source entry ordinals 1..29 are candidates. The P&L
+    Without dates, all entry ordinals 1..29 are candidates. The P&L
     generator subsequently omits candidates with two or fewer observations.
     """
     entry_days = range(1, 30)
@@ -81,7 +81,7 @@ def _trade_pnl(values, entries, holding_period, stop_threshold, side):
                     reference += 1
         if age is None:
             continue
-        # The source decides today's position before adding today's earned P&L.
+        # Set today's position before recording today's P&L.
         position = side if age < holding_period and accumulated > stop_threshold else 0
         if position != 0 or previous_position != 0:
             observations[i] = previous_position * (values[i] - values[i - 1])
@@ -94,8 +94,9 @@ def _trade_pnl(values, entries, holding_period, stop_threshold, side):
 def run_seasonal_strategy(prices, entry_day, holding_period, stop_loss, side, sigma=1.0):
     """Date-aligned price-unit P&L, with NaN for unrecorded observations.
 
-    Stop thresholds use the known simulation sigma. Entry zeros, exit-day P&L,
-    monthly resets and the reference's first-month numbering are preserved.
+    Stop thresholds use the known simulation sigma. Records include zeros on
+    entry from a flat position and P&L on exit. The first month uses an offset
+    for entry-day numbering.
     """
     values = _validate_prices(prices)
     _validate_rule(entry_day, holding_period, stop_loss, side, sigma)
@@ -107,8 +108,8 @@ def run_seasonal_strategy(prices, entry_day, holding_period, stop_loss, side, si
 def generate_strategy_returns(prices, configurations, sigma=1.0):
     """Date-aligned P&L for candidates with more than two recorded observations.
 
-    All input dates are retained for future CSCV alignment; use notna() as the
-    observation mask. Unlike the old implementation, inactive days are not zero.
+    The matrix retains all input dates for CSCV alignment. Use notna() as the
+    observation mask.
     """
     values = _validate_prices(prices)
     if not isinstance(configurations, pd.DataFrame):
@@ -129,10 +130,6 @@ def generate_strategy_returns(prices, configurations, sigma=1.0):
         if np.count_nonzero(~np.isnan(observations)) > 2:
             recorded[strategy.strategy_id] = observations
     return pd.DataFrame(recorded, index=prices.index)
-
-
-# Keep existing callers on the same trade implementation.
-generate_strategy_returns_old = generate_strategy_returns
 
 
 if __name__ == "__main__":

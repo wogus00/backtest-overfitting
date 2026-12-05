@@ -1,4 +1,4 @@
-"""Additive walks using the published CSCV_3.py calendar and Gaussian RNG."""
+"""Additive Gaussian price walks with an optional monthly seasonal drift."""
 from random import Random
 
 import numpy as np
@@ -6,7 +6,7 @@ import pandas as pd
 
 
 def simulation_dates(n_days=1000):
-    """Literal source calendar: isoweekday() < 5 excludes Friday."""
+    """Return Monday-through-Thursday observation dates starting in January 2000."""
     if isinstance(n_days, (bool, np.bool_)) or not isinstance(n_days, (int, np.integer)) or n_days < 1:
         raise ValueError("n_days must be a positive integer.")
     return pd.date_range("2000-01-01", periods=n_days,
@@ -24,12 +24,12 @@ def random_walk(n_days=1000, initial_price=0.0, sigma=1.0, seed=42):
 
 
 def random_walk_seasonal(n_days=1000, initial_price=0.0, sigma=1.0, seed=42):
-    """Use the source's numBusinessDays <= 5 seasonal shift, including quirks."""
+    """Add a drift of 0.25 sigma when the monthly weekday count is at most five."""
     prices = random_walk(n_days, initial_price, sigma, seed)
     dates = simulation_dates(n_days)
     starts = dates.to_numpy(dtype="datetime64[M]").astype("datetime64[D]")
     days = dates.to_numpy(dtype="datetime64[D]")
-    # Source counts weekdays strictly between month-start and date, plus one.
-    business_day = 1 + np.maximum(0, np.busday_count(starts + 1, days))
+    # Count weekdays strictly between month start and the observation date, plus one.
+    business_day = 1 + np.maximum(0, np.busday_count(starts + np.timedelta64(1, "D"), days))
     shift = np.where(business_day <= 5, .25 * sigma, 0.)
     return prices + np.cumsum(shift)
