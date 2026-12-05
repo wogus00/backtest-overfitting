@@ -12,6 +12,11 @@ It follows the experiments described in
 [*The Probability of Backtest Overfitting*](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2326253)
 by Bailey et al.
 
+The Rademacher Anti-Serum (RAS) extension compares PBO and adjusted Sharpe
+on the same simulated strategies for seeds 0–19 and the seed-42 replication.
+Run `python scripts/03_compare_ras_pbo.py` from the repository root after
+installing the project. [Comparison notebook](notebooks/ras_pbo_comparison.ipynb) · [Seed-level results](report/ras_pbo_by_seed.csv)
+
 ## 2. Probability of Backtest Overfitting (PBO)
 
 PBO measures how often the best-performing strategy in the training sample
