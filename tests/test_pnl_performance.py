@@ -4,9 +4,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from backtest_overfitting.cscv import compute_relative_rank, generate_combinations
+from backtest_overfitting.cscv import compute_relative_rank, generate_combinations, run_cscv
 from backtest_overfitting.performance_metrics import calendar_day_weights, column_pnl_sharpe_ratios, pnl_sharpe_ratio
-from backtest_overfitting.main import measure_performance, run_cscv
+from backtest_overfitting.main import measure_performance
 
 
 class PnLPerformanceTests(unittest.TestCase):

@@ -1,6 +1,11 @@
 """Run the configured paired experiment and render its figures."""
-from backtest_overfitting.run_experiments import cli
+import argparse
+
+from backtest_overfitting import paths
+from backtest_overfitting.main import reproduce
 
 
 if __name__ == "__main__":
-    cli()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default=paths.CONFIG)
+    reproduce(parser.parse_args().config)

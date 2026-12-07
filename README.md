@@ -56,6 +56,18 @@ Run this in the activated environment. With a licensed CSV present, the entire b
 
 To rebuild and compare the presentation with the results in one invocation, run `make reproduce check-deck`. After a build, `make check-deck` runs the comparison alone. Run `python -m unittest discover -s tests` for the code tests. For work without WRDS access, `make replication simulated` rebuilds the paper and original-data extension. `make sensitivity` runs the multi-seed PBO sweep via `scripts/02_pbo_sensitivity.py`. The full build derives those same tables from its matched runs.
 
+### Repository layout
+
+| Directory | What belongs here |
+| --- | --- |
+| `scripts/` | The numbered commands in the run table above. For example, `01_reproduce.py` reads the `--config` argument and calls `backtest_overfitting.main.reproduce`. |
+| `src/backtest_overfitting/` | The study implementations. `get_real_data.py` downloads and reads WRDS prices, and `cscv.py` scores the trading rules for both simulated and historical markets. |
+| `src/ras/` | The RAS calculation, its comparison with PBO, and the simulated extension figures. |
+| `report/` | The submitted PowerPoint and its reference tables and figure. The deck checker compares these with a fresh build. |
+| `results/` | Generated replication and extension tables and figures. Each build writes here. |
+| `data/` | Local source prices and processed strategy panels, including the licensed WRDS data. Git ignores this directory. |
+| `configs/`, `tests/`, `notebooks/` | Study settings, automated checks and exploratory notebooks, respectively. |
+
 ## 5. Replication results
 
 The demo uses seed 42, 1,000 observations, and 10 blocks, giving 252 CSCV

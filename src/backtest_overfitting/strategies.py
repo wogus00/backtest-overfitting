@@ -137,17 +137,3 @@ def generate_strategy_returns(prices, configurations, sigma=1.0):
         if np.count_nonzero(~np.isnan(observations)) > 2:
             recorded[strategy.strategy_id] = observations
     return pd.DataFrame(recorded, index=prices.index)
-
-
-if __name__ == "__main__":
-    from .synthetic_data import random_walk_seasonal, simulation_dates
-
-    dates = simulation_dates(100)
-    prices = pd.Series(random_walk_seasonal(n_days=100), index=dates)
-    configurations = generate_strategy_configurations(dates)
-    active = configurations.query("holding_period == 4 and stop_loss == -10").head(5)
-    pnl = generate_strategy_returns(prices, active)
-    assert pnl.index.equals(dates)
-    assert pnl.columns.tolist() == active.strategy_id.tolist()
-    assert pnl.notna().sum().gt(2).all()
-    print("P&L matrix:", pnl.shape, "(NaN denotes an unrecorded observation)")

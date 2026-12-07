@@ -8,7 +8,7 @@ synthetic PBO experiment.
 
 import numpy as np
 
-from .real_data import load_wrds_prices
+from .get_real_data import load_wrds_prices
 from .strategies import (
     generate_strategy_configurations,
     generate_strategy_returns,

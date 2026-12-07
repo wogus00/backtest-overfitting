@@ -4,7 +4,9 @@ import pandas as pd
 from tqdm import tqdm
 from itertools import combinations
 from scipy.stats import rankdata
-from .performance_metrics import column_sharpe_ratios, column_pnl_sharpe_ratios
+from .performance_metrics import (
+    calendar_day_weights, column_pnl_sharpe_ratios, column_sharpe_ratios, sharpe_ratio,
+)
 
 
 DEFAULT_BLOCKS = 10
@@ -206,3 +208,22 @@ def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
     if eligibility is not None:
         result.attrs["eligibility"] = eligibility
     return result
+
+
+def score_columns(matrix, metric=sharpe_ratio):
+    matrix = np.asarray(matrix, dtype=float)
+    if metric is sharpe_ratio:
+        return column_sharpe_ratios(matrix)
+    return np.array([metric(matrix[:, column]) for column in range(matrix.shape[1])])
+
+
+def run_cscv(returns, S=DEFAULT_BLOCKS, metric=None):
+    """Run CSCV on a dated strategy matrix and attach the original strategy IDs."""
+    if metric is None:
+        results = cscv(returns.to_numpy(), S=S, calendar_days=calendar_day_weights(returns.index))
+        eligibility = results.attrs["eligibility"]
+        eligibility["strategy_id"] = returns.columns.to_numpy()[eligibility.column_index]
+    else:
+        results = cscv(returns.to_numpy(), S=S, metric=lambda matrix: score_columns(matrix, metric))
+    results["strategy_id"] = returns.columns.to_numpy()[results["selected_idx"].to_numpy()]
+    return results

@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 
 from backtest_overfitting import paths
-from backtest_overfitting.main import run_cscv
+from backtest_overfitting.cscv import run_cscv
 from backtest_overfitting.overfit_statistics import compute_pbo
 from ras.core import ras_sharpe
 
@@ -100,14 +100,3 @@ def run_ras_on_pbo_data(
         }
 
     return pd.DataFrame.from_dict(results, orient="index")
-
-if __name__ == "__main__":
-    results = run_ras_on_pbo_data(
-        experiment="demo_experiment",
-        seed=42,
-        B=1000,
-        delta=0.1,
-    )
-
-    print("\nRAS Results Using PBO Simulated Data")
-    print(results.to_string())

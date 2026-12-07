@@ -5,7 +5,7 @@ import pandas as pd
 
 from . import paths
 from .config import load_config
-from .main import run_cscv
+from .cscv import run_cscv
 from .overfit_statistics import compute_pbo
 from .real_strategies import generate_real_strategy_returns
 from .strategies import matched_strategy_grid

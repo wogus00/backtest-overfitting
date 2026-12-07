@@ -8,8 +8,8 @@ import pandas as pd
 
 from backtest_overfitting import paths
 from backtest_overfitting.config import load_config
-from backtest_overfitting.cscv import split_blocks
-from backtest_overfitting.main import get_prices, get_strategies, run_cscv
+from backtest_overfitting.cscv import run_cscv, split_blocks
+from backtest_overfitting.main import get_prices, get_strategies
 from backtest_overfitting.overfit_statistics import compute_pbo
 
 

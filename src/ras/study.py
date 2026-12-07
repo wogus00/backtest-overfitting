@@ -3,7 +3,7 @@ import pandas as pd
 
 from backtest_overfitting import paths
 from backtest_overfitting.config import load_config
-from backtest_overfitting.main import run_cscv
+from backtest_overfitting.cscv import run_cscv
 from backtest_overfitting.overfit_statistics import compute_pbo
 from backtest_overfitting.sensitivity import save_sensitivity
 from backtest_overfitting.strategies import generate_strategy_returns, matched_strategy_grid

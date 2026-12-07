@@ -1,11 +1,14 @@
+"""Build the paper's two simulated experiments and their replication tables."""
 import pandas as pd
 import numpy as np
 from pathlib import Path
 from . import paths
+from .config import load_config
 from .synthetic_data import random_walk, random_walk_seasonal, simulation_dates
 from .strategies import generate_strategy_configurations, generate_strategy_returns
-from .performance_metrics import sharpe_ratio, column_sharpe_ratios, evaluate_pnl_strategies, calendar_day_weights
-from .cscv import DEFAULT_BLOCKS, cscv, split_blocks
+from .performance_metrics import evaluate_pnl_strategies
+from .cscv import DEFAULT_BLOCKS, run_cscv, score_columns as score_columns, split_blocks
+from .plot import plot_experiment
 from .overfit_statistics import performance_degradation, stochastic_dominance, compute_pbo, probability_of_loss
 from .cscv_validation import (validate_effect_of_S, 
                              validate_effect_of_N, 
@@ -58,30 +61,6 @@ def measure_performance(returns, configurations):
     return performance.merge(configurations,on="strategy_id",how="left",validate="one_to_one")
 
 
-
-def score_columns(matrix, metric=sharpe_ratio):
-    matrix = np.asarray(matrix, dtype=float)
-    if metric is sharpe_ratio:
-        return column_sharpe_ratios(matrix)
-
-    scores = np.array([metric(matrix[:, column]) for column in range(matrix.shape[1])])
-
-    return scores
-
-def run_cscv(returns, S=DEFAULT_BLOCKS, metric=None):
-    if metric is None:
-        results = cscv(returns.to_numpy(), S=S,
-                       calendar_days=calendar_day_weights(returns.index))
-        eligibility = results.attrs["eligibility"]
-        eligibility["strategy_id"] = returns.columns.to_numpy()[eligibility.column_index]
-    else:
-        # Custom metrics score finite returns.
-        results = cscv(returns.to_numpy(), S=S,
-                       metric=lambda matrix: score_columns(matrix, metric=metric))
-
-    results["strategy_id"] = returns.columns.to_numpy()[results["selected_idx"].to_numpy()]
-
-    return results
 
 def compute_statistics(cscv_results, metric_name, benchmark=None):
     pbo = compute_pbo(cscv_results)
@@ -221,6 +200,14 @@ def main(experiment_name, n_times=1, real_data=False, base_seed=42, S=DEFAULT_BL
             results[(seed, name)] = summary
             print(f"Saved {output}: PBO={summary['pbo']:.2%}, loss={summary['probability_of_loss']:.2%}")
     return results
+
+
+def reproduce(config_path=paths.CONFIG):
+    """Run the configured paper replication and render its four CSCV exhibits."""
+    config = load_config(config_path)
+    main(experiment_name=config["experiment"], base_seed=config["seed"],
+         S=config["blocks"], n_days=config["n_days"], n_times=1)
+    plot_experiment(config["experiment"], config["seed"])
 
 
 def cli():

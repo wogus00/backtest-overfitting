@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from backtest_overfitting.main import run_cscv
+from backtest_overfitting.cscv import run_cscv
 from backtest_overfitting.overfit_statistics import compute_pbo
 from ras.core import ras_sharpe
 from ras.pbo_comparison import compare_pbo_and_ras, prepare_pbo_data_for_ras
