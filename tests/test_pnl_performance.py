@@ -4,11 +4,31 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from backtest_overfitting.performance_metrics import pnl_sharpe_ratio
-from backtest_overfitting.main import measure_performance
+from backtest_overfitting.cscv import compute_relative_rank, generate_combinations
+from backtest_overfitting.performance_metrics import calendar_day_weights, column_pnl_sharpe_ratios, pnl_sharpe_ratio
+from backtest_overfitting.main import measure_performance, run_cscv
 
 
 class PnLPerformanceTests(unittest.TestCase):
+    def test_block_scores_reproduce_direct_split_scoring_with_missing_values_and_ties(self):
+        rng = np.random.default_rng(5)
+        data = rng.normal(size=(60, 6))
+        data[::3, 0] = np.nan
+        data[:, 1] = data[:, 0]
+        frame = pd.DataFrame(data, index=pd.bdate_range("2001-01-01", periods=len(data)))
+        actual = run_cscv(frame, S=6)
+        blocks = np.split(np.arange(len(data)), 6)
+        days = calendar_day_weights(frame.index)
+        for row, (train, test) in zip(actual.itertuples(), generate_combinations(6)):
+            training, held_out = [np.concatenate([blocks[i] for i in half]) for half in (train, test)]
+            ins = column_pnl_sharpe_ratios(data[training], days[training].sum())
+            out = column_pnl_sharpe_ratios(data[held_out], days[held_out].sum())
+            selected = np.argmax(ins)
+            self.assertEqual(row.selected_idx, selected)
+            self.assertEqual(row.relative_rank, compute_relative_rank(out, selected)[1])
+            np.testing.assert_allclose([row.performance_is, row.performance_oos, row.benchmark_oos],
+                                       [ins[selected], out[selected], out.mean()], atol=1e-12)
+
     def test_recorded_zero_population_std_and_inclusive_calendar_duration(self):
         # Four records: mean 0.5, population variance 1.25; window is 11 days.
         pnl = pd.Series([np.nan, 0., 1., -1., 2., np.nan],

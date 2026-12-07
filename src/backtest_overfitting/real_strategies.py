@@ -22,6 +22,8 @@ def generate_real_strategy_returns(
     n_strategies=None,
     *,
     configurations=None,
+    start_date=None,
+    end_date=None,
 ):
     """
     Apply existing trading strategies to WRDS S&P 500 prices.
@@ -49,6 +51,7 @@ def generate_real_strategy_returns(
         date_col="date",
         price_col="price",
     )
+    prices = prices.loc[start_date:end_date]
 
     # Step 2: Estimate historical volatility
     if calibration_days < 2:

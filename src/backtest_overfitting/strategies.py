@@ -48,6 +48,13 @@ def generate_strategy_configurations(dates=None):
     return configurations
 
 
+def matched_strategy_grid(dates):
+    """The replication's tradable IDs, fixed from its calendar before observing prices."""
+    grid = generate_strategy_configurations(dates)
+    # The entry condition is strictly above the stop. Both zero cases always stay flat.
+    return grid.loc[(grid.holding_period > 0) & (grid.stop_loss < 0)]
+
+
 def _validate_rule(entry_day, holding_period, stop_loss, side, sigma):
     for name, value, lower, upper in (
         ("entry_day", entry_day, 1, 29),

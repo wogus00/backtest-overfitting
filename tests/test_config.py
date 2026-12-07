@@ -6,6 +6,7 @@ from unittest.mock import patch
 import yaml
 
 from backtest_overfitting import run_experiments
+from backtest_overfitting.config import load_config
 
 
 class ConfigTests(unittest.TestCase):
@@ -50,4 +51,14 @@ class ConfigTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         run_experiments.main(self.filename)
             run.assert_not_called()
+
+    def test_extension_rejects_incompatible_windows_and_invalid_ras_settings(self):
+        config = load_config()
+        for key, bad in (("windows", [1000, 2001]), ("block_counts", [4, 8]),
+                         ("market_seeds", [1, 1]), ("delta", 0), ("sign_draws", True),
+                         ("wrds_end", "1999-12-31")):
+            with self.subTest(key=key):
+                self.write_config({**config, "extension": {**config["extension"], key: bad}})
+                with self.assertRaises(ValueError):
+                    load_config(self.filename)
 

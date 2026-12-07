@@ -2,3 +2,14 @@ experiment: demo_experiment
 seed: 42
 blocks: 10
 n_days: 1000
+extension:
+  market_seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+  block_counts: [4, 8, 10]
+  windows: [1000, 2000, 4000, 6280]
+  calibration_days: 252
+  wrds_start: "2000-01-01"
+  wrds_end: "2025-12-31"
+  sign_draws: 1000
+  sign_seed: 42
+  delta: 0.10
+  search_subset: 100

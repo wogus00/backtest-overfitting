@@ -91,6 +91,22 @@ class SeasonalTradeTests(unittest.TestCase):
         self.assertEqual(pnl.columns.tolist(), grid.strategy_id.tolist())
         pd.testing.assert_frame_equal(pnl, expected, check_freq=False)
 
+    def test_future_index_prices_do_not_change_earlier_trades(self):
+        rng = np.random.default_rng(7)
+        prices = self.prices(200 + rng.normal(size=160).cumsum()).rename("price").rename_axis("date")
+        grid = generate_strategy_configurations().query("entry_day == 3 and holding_period == 4")
+        dates = dict(start_date=prices.index[5], end_date=prices.index[145])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            prices.to_csv(path)
+            _, early = generate_real_strategy_returns(path, 10, 85, configurations=grid, **dates)
+            prices.iloc[101:] += np.linspace(1, 100, len(prices) - 101)
+            prices.to_csv(path)
+            _, later = generate_real_strategy_returns(path, 10, None, configurations=grid, **dates)
+        self.assertEqual(early.index[0], prices.index[16])
+        self.assertEqual(later.index[-1], dates["end_date"])
+        pd.testing.assert_frame_equal(early, later.iloc[:len(early)])
+
 
     def test_invalid_prices_rules_and_duplicate_ids_are_rejected(self):
         prices = self.prices([1., 2., 3., 4.])

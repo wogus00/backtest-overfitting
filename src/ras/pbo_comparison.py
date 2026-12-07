@@ -111,16 +111,3 @@ if __name__ == "__main__":
 
     print("\nRAS Results Using PBO Simulated Data")
     print(results.to_string())
-    
-# To run this script, you can use the following code:
-#
-# from ras.pbo_comparison import run_ras_on_pbo_data
-#
-# results = run_ras_on_pbo_data(
-#     experiment="demo_experiment",
-#     seed=42,
-#     B=1000,
-#     delta=0.1,
-# )
-#
-# print(results.to_string())

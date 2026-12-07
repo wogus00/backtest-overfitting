@@ -19,6 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+wrds = ["wrds"]
 dev = [
     "jupyter",
 ]

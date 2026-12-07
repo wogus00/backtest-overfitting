@@ -5,6 +5,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "data"
 RESULT_DIR = ROOT / "results" / "replication"
+EXTENSION_DIR = ROOT / "results" / "extension"
+CONFIG = ROOT / "configs" / "config.yaml"
+WRDS_CSV = DATA_DIR / "raw" / "sp500" / "sp500_wrds.csv"
 
 
 def data_dir(experiment, seed):

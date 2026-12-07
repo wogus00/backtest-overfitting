@@ -62,6 +62,32 @@ def compute_logit(relative_rank):
     return float(np.log(relative_rank / (1 - relative_rank)))
 
 
+def _block_moments(blocks, counts):
+    """Centered sums of squares let each CSCV half reuse its constituent blocks."""
+    means, squared_deviations = [], []
+    for block, count in zip(blocks, counts):
+        total = np.nansum(block, axis=0)
+        mean = np.divide(total, count, out=np.zeros_like(total), where=count > 0)
+        means.append(mean)
+        squared_deviations.append(np.nansum((block - mean) ** 2, axis=0))
+    return counts, np.array(means), np.array(squared_deviations)
+
+
+def _half_sharpes(moments, indices, days):
+    count, mean, squared = (part[list(indices)] for part in moments)
+    n = count.sum(axis=0)
+    half_mean = (count * mean).sum(axis=0) / n
+    half_variance = (squared + count * (mean - half_mean) ** 2).sum(axis=0) / n
+    return half_mean / np.sqrt(half_variance) * np.sqrt(n * 365.25 / days)
+
+
+def _rescore_ties(scores, target, blocks, indices, days):
+    # Direct scoring preserves the original summation order for near-tied ranks.
+    close = np.flatnonzero(np.isclose(scores, target, rtol=1e-10, atol=1e-12))
+    sample = np.vstack([blocks[i][:, close] for i in indices])
+    scores[close] = column_pnl_sharpe_ratios(sample, days)
+
+
 
 def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
     """
@@ -106,6 +132,8 @@ def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
         blocks = [block[:, eligible] for block in blocks]
         if len(original_indices) < 2:
             raise ValueError("Fewer than two strategies have defined P&L Sharpe in every split.")
+        moments = _block_moments(blocks, counts[:, eligible])
+        block_days = np.array([day_block.sum() for day_block in day_blocks])
         excluded = int((~eligible).sum())
         if excluded:
             tqdm.write(f"CSCV eligibility: excluded {excluded}/{M.shape[1]} strategies; fixed N={len(original_indices)}.")
@@ -120,16 +148,17 @@ def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
     results = []
 
     for split_id, (in_sample_indices, out_of_sample_indices) in enumerate(tqdm(combinations_, desc="CSCV", unit="split")):
-        IS = np.vstack([blocks[i] for i in in_sample_indices])
-        OOS = np.vstack([blocks[i] for i in out_of_sample_indices])
-
-        # Evaluate all strategies
         if is_pnl:
-            is_days = sum(day_blocks[i].sum() for i in in_sample_indices)
-            oos_days = sum(day_blocks[i].sum() for i in out_of_sample_indices)
-            is_performance = column_pnl_sharpe_ratios(IS, is_days)
-            oos_performance = column_pnl_sharpe_ratios(OOS, oos_days)
+            is_days = block_days[list(in_sample_indices)].sum()
+            oos_days = block_days[list(out_of_sample_indices)].sum()
+            is_performance = _half_sharpes(moments, in_sample_indices, is_days)
+            _rescore_ties(is_performance, is_performance.max(), blocks, in_sample_indices, is_days)
+            oos_performance = _half_sharpes(moments, out_of_sample_indices, oos_days)
+            winner = np.argmax(is_performance)
+            _rescore_ties(oos_performance, oos_performance[winner], blocks, out_of_sample_indices, oos_days)
         else:
+            IS = np.vstack([blocks[i] for i in in_sample_indices])
+            OOS = np.vstack([blocks[i] for i in out_of_sample_indices])
             is_performance = np.asarray(metric(IS), dtype=float)
             oos_performance = np.asarray(metric(OOS), dtype=float)
         for sample, scores in (("IS", is_performance), ("OOS", oos_performance)):
@@ -151,7 +180,10 @@ def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
         logit = compute_logit(relative_rank)
 
         # Get daily OOS returns of the selected strategy
-        selected_oos_returns = OOS[:, selected_idx]
+        if is_pnl:
+            selected_oos_returns = np.concatenate([blocks[i][:, selected_idx] for i in out_of_sample_indices])
+        else:
+            selected_oos_returns = OOS[:, selected_idx]
 
         # Calculate total OOS return (assuming simple returns)
         total = np.nansum(selected_oos_returns) if is_pnl else np.prod(1 + selected_oos_returns) - 1
@@ -168,7 +200,7 @@ def cscv(M, S=DEFAULT_BLOCKS, metric=None, calendar_days=None):
         if is_pnl:
             results[-1].update(is_calendar_days=is_days, oos_calendar_days=oos_days,
                                n_strategies=N,
-                               is_recorded_observations=int(np.count_nonzero(~np.isnan(IS[:, selected_idx]))),
+                               is_recorded_observations=int(moments[0][list(in_sample_indices), selected_idx].sum()),
                                oos_recorded_observations=int(np.count_nonzero(~np.isnan(selected_oos_returns))))
     result = pd.DataFrame(results)
     if eligibility is not None:
