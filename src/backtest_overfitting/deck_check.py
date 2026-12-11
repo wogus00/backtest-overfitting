@@ -7,6 +7,7 @@ import pandas as pd
 
 from . import paths
 from .config import load_config
+from .cscv import generate_combinations
 
 
 DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -23,8 +24,8 @@ def _match(label, actual, expected):
         raise ValueError(f"{label} has {actual!r} in the deck and {expected!r} after rebuilding.")
 
 
-def _signed(value):
-    return f"{value:+.3f}".replace("-", "−")
+def _signed(value, digits=3):
+    return f"{value:+.{digits}f}".replace("-", "−")
 
 
 def check_deck():
@@ -57,8 +58,19 @@ def check_deck():
     paired = seeds.pivot(index="seed", columns="scenario", values=["pbo", "best_adjusted_bound"])
     n_pairs = len(paired)
     search = pd.read_csv(tables / "ras_search_size.csv").query("scenario == 'seasonal'").sort_values("n_strategies")
+    four_block = results["sp500_pbo_comparison"].set_index("S").loc[4]
+    index_splits = pd.read_parquet(tables / "sp500_splits/cscv_S4.parquet").set_index("split_id")
+    rank_rows = []
+    rank_notes = []
+    for split_id, halves in enumerate(generate_combinations(4)):
+        train, test = [" and ".join("ABCD"[i] for i in half) for half in halves]
+        rank = index_splits.at[split_id, "relative_rank"]
+        rank_rows.append([train, test, "Bottom half" if rank < 0.5 else "Top half"])
+        rank_notes.append(f"{train} ({rank:.2%})")
+    longest = ras.iloc[-1]
+    search_penalty = 2 * longest.complexity
     with ZipFile(report / "Backtest Diagnostics.pptx") as deck:
-        slides = {i: ET.fromstring(deck.read(f"ppt/slides/slide{i}.xml")) for i in range(1, 13)}
+        slides = {i: ET.fromstring(deck.read(f"ppt/slides/slide{i}.xml")) for i in range(1, 17)}
         rep_values = []
         for scenario in ("no_signal", "seasonal"):
             row = pd.read_csv(replication / scenario / "sharpe/summary.csv").iloc[0]
@@ -76,6 +88,7 @@ def check_deck():
         _match("Slide 12", [row[1:] for row in _table(slides[12])[1:]],
                [[_signed(v) for v in search.best_empirical_sharpe], [f"{v:.3f}" for v in search.haircut],
                 [_signed(v) for v in search.best_adjusted_bound]])
+        _match("Slide 14, four-block held-out ranks", _table(slides[14])[1:], rank_rows)
 
         chart = ET.fromstring(deck.read("ppt/slides/charts/chart1.xml"))
         series = list(chart.iter(CHART + "ser"))
@@ -102,6 +115,18 @@ def check_deck():
             8: [f"{int(hist.iloc[-1].below_median_splits)} of {int(hist.iloc[-1].n_splits)}"],
             9: [f"{ras.haircut.iloc[0]:.3f}", f"{ras.haircut.iloc[-1]:.3f}"],
             12: [f"{search.best_empirical_sharpe.diff().iloc[-1]:.3f}", f"{search.haircut.diff().iloc[-1]:.3f}"],
+            13: [f"{four_block['T']:,} S&P 500 trading days", f"groups of {four_block['T'] // 4} days"],
+            14: [f"{four_block.sp500_below_median_splits} of {four_block.n_splits} tests",
+                 f"about {four_block.sp500_pbo:.0%}", f"exact PBO is {four_block.sp500_pbo:.2%}", *rank_notes],
+            15: [f"{study['sign_draws']:,} replays", f"δ = {study['delta']:.2f}"],
+            16: [f"{longest.name:,} S&P 500 trading days", f"{longest.n_strategies:,} rules",
+                 f"{hist.iloc[-1].below_median_splits} of {hist.iloc[-1].n_splits} tests",
+                 f"{hist.iloc[-1].pbo:.2%}", f"{_signed(longest.best_empirical_sharpe, 2)} Sharpe",
+                 _signed(longest.best_adjusted_bound, 2),
+                 f"raw Sharpe was {_signed(longest.best_empirical_sharpe, 4)}",
+                 f"search adjustment of {_signed(-search_penalty, 4)}",
+                 f"sampling adjustment of {_signed(-(longest.haircut - search_penalty), 4)}",
+                 f"lower bound of {_signed(longest.best_adjusted_bound, 4)}"],
         }
         for i, phrases in callouts.items():
             notes = ET.fromstring(deck.read(f"ppt/notesSlides/notesSlide{i}.xml"))
