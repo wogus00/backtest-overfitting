@@ -6,7 +6,7 @@ import pandas as pd
 from scipy.stats import rankdata
 from tqdm import tqdm
 
-from .performance_metrics import calendar_day_weights, column_pnl_sharpe_ratios
+from .performance_metrics import annualized_ratios, calendar_day_weights, column_pnl_ratios, pnl_moments
 
 
 DEFAULT_BLOCKS = 10
@@ -53,33 +53,24 @@ def compute_logit(relative_rank):
     return float(np.log(relative_rank / (1 - relative_rank)))
 
 
-def _block_moments(blocks, counts):
-    """Compute each block's means and centered sums of squares once for all splits."""
-    means, squared_deviations = [], []
-    for block, count in zip(blocks, counts):
-        total = np.nansum(block, axis=0)
-        mean = np.divide(total, count, out=np.zeros_like(total), where=count > 0)
-        means.append(mean)
-        squared_deviations.append(np.nansum((block - mean) ** 2, axis=0))
-    return counts, np.array(means), np.array(squared_deviations)
-
-
-def _half_sharpes(moments, indices, days):
+def _half_scores(moments, indices, days, metric):
     count, mean, squared = (part[list(indices)] for part in moments)
     n = count.sum(axis=0)
     half_mean = (count * mean).sum(axis=0) / n
-    half_variance = (squared + count * (mean - half_mean) ** 2).sum(axis=0) / n
-    return half_mean / np.sqrt(half_variance) * np.sqrt(n * 365.25 / days)
+    # Sharpe centers each half on its own mean. Sortino's zero target is fixed.
+    if metric == "sharpe":
+        squared = squared + count * (mean - half_mean) ** 2
+    return annualized_ratios(n, half_mean, squared.sum(axis=0), days)
 
 
-def _rescore_ties(scores, target, blocks, indices, days):
+def _rescore_ties(scores, target, blocks, indices, days, metric):
     # Direct scoring preserves the original summation order for near-tied ranks.
     close = np.flatnonzero(np.isclose(scores, target, rtol=1e-10, atol=1e-12))
     sample = np.vstack([blocks[i][:, close] for i in indices])
-    scores[close] = column_pnl_sharpe_ratios(sample, days)
+    scores[close] = column_pnl_ratios(sample, days, metric)
 
 
-def cscv(M, S=DEFAULT_BLOCKS, *, calendar_days):
+def cscv(M, S=DEFAULT_BLOCKS, *, calendar_days, metric="sharpe"):
     """Score price-unit P&L on every half-split using one eligible universe.
 
     Each row has a calendar exposure weight. NaN denotes an inactive strategy,
@@ -90,42 +81,46 @@ def cscv(M, S=DEFAULT_BLOCKS, *, calendar_days):
     weights = np.asarray(calendar_days, dtype=float)
     if weights.shape != (len(M),) or not np.isfinite(weights).all() or np.any(weights <= 0):
         raise ValueError("Expected one finite, positive calendar weight per row.")
-    if np.isinf(M).any():
-        raise ValueError("P&L may contain NaN for inactivity, but not infinity.")
-
     splits = generate_combinations(S)
-    counts = np.array([np.sum(~np.isnan(block), axis=0) for block in blocks])
-    minima = np.array([np.min(np.where(np.isnan(block), np.inf, block), axis=0) for block in blocks])
-    maxima = np.array([np.max(np.where(np.isnan(block), -np.inf, block), axis=0) for block in blocks])
-    # The half with the fewest observations must still have a defined Sharpe.
+    block_moments = [pnl_moments(block, metric) for block in blocks]
+    counts, means, squared = map(np.stack, zip(*block_moments))
+    # The half with the fewest observations must still have a defined ratio.
     enough = np.sort(counts, axis=0)[:S // 2].sum(axis=0) > 2
-    varied = np.ones(M.shape[1], dtype=bool)
-    for chosen, _ in splits:
-        varied &= maxima[list(chosen)].max(axis=0) > minima[list(chosen)].min(axis=0)
-    eligible = enough & varied
+    if metric == "sortino":
+        # Every half contains a loss iff fewer than half the blocks are loss-free.
+        risk_defined = (squared > 0).sum(axis=0) > S // 2
+        risk_check = "has_downside_every_split"
+    else:
+        minima = np.array([np.min(np.where(np.isnan(block), np.inf, block), axis=0) for block in blocks])
+        maxima = np.array([np.max(np.where(np.isnan(block), -np.inf, block), axis=0) for block in blocks])
+        risk_defined = np.ones(M.shape[1], dtype=bool)
+        for chosen, _ in splits:
+            risk_defined &= maxima[list(chosen)].max(axis=0) > minima[list(chosen)].min(axis=0)
+        risk_check = "nonconstant_every_split"
+    eligible = enough & risk_defined
     original_indices = np.flatnonzero(eligible)
     N = len(original_indices)
     if N < 2:
-        raise ValueError("Fewer than two strategies have defined P&L Sharpe in every split.")
+        raise ValueError(f"Fewer than two strategies have defined P&L {metric.title()} in every split.")
     excluded = M.shape[1] - N
     if excluded:
         tqdm.write(f"CSCV eligibility: excluded {excluded}/{M.shape[1]} strategies; fixed N={N}.")
 
     blocks = [block[:, eligible] for block in blocks]
-    moments = _block_moments(blocks, counts[:, eligible])
+    moments = counts[:, eligible], means[:, eligible], squared[:, eligible]
     block_days = np.array([days.sum() for days in np.split(weights, S)])
     results = []
     for split_id, (train, test) in enumerate(tqdm(splits, desc="CSCV", unit="split")):
         is_days = block_days[list(train)].sum()
         oos_days = block_days[list(test)].sum()
-        is_performance = _half_sharpes(moments, train, is_days)
-        _rescore_ties(is_performance, is_performance.max(), blocks, train, is_days)
+        is_performance = _half_scores(moments, train, is_days, metric)
+        _rescore_ties(is_performance, is_performance.max(), blocks, train, is_days, metric)
         winner = np.argmax(is_performance)
-        oos_performance = _half_sharpes(moments, test, oos_days)
-        _rescore_ties(oos_performance, oos_performance[winner], blocks, test, oos_days)
+        oos_performance = _half_scores(moments, test, oos_days, metric)
+        _rescore_ties(oos_performance, oos_performance[winner], blocks, test, oos_days, metric)
         for sample, scores in (("IS", is_performance), ("OOS", oos_performance)):
             if scores.shape != (N,) or not np.isfinite(scores).all():
-                raise ValueError(f"Split {split_id} {sample}: expected {N} finite Sharpe scores.")
+                raise ValueError(f"Split {split_id} {sample}: expected {N} finite {metric.title()} scores.")
 
         oos_rank, relative_rank = compute_relative_rank(oos_performance, winner)
         oos_pnl = np.concatenate([blocks[i][:, winner] for i in test])
@@ -151,14 +146,14 @@ def cscv(M, S=DEFAULT_BLOCKS, *, calendar_days):
         "column_index": np.arange(M.shape[1]),
         "eligible": eligible,
         "enough_observations_every_split": enough,
-        "nonconstant_every_split": varied,
+        risk_check: risk_defined,
     })
     return result
 
 
-def run_cscv(returns, S=DEFAULT_BLOCKS):
+def run_cscv(returns, S=DEFAULT_BLOCKS, *, metric="sharpe"):
     """Run CSCV on a dated P&L matrix and attach the original strategy IDs."""
-    results = cscv(returns.to_numpy(), S=S, calendar_days=calendar_day_weights(returns.index))
+    results = cscv(returns.to_numpy(), S=S, calendar_days=calendar_day_weights(returns.index), metric=metric)
     eligibility = results.attrs["eligibility"]
     eligibility["strategy_id"] = returns.columns.to_numpy()[eligibility.column_index]
     results["strategy_id"] = returns.columns.to_numpy()[results["selected_idx"].to_numpy()]

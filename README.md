@@ -63,6 +63,19 @@ Run this in the activated environment. With a licensed CSV present, the entire b
 
 To rebuild and compare the presentation with the results in one invocation, run `make reproduce check-deck`. After a build, `make check-deck` runs the comparison alone. Run `python -m unittest discover -s tests` for the code tests. For work without WRDS access, `make replication simulated` rebuilds the paper and original-data extension. `make sensitivity` runs the multi-seed PBO sweep via `scripts/02_pbo_sensitivity.py`. The full build derives those same tables from its matched runs.
 
+### Optional Sortino comparison
+
+The reported replication and RAS study use Sharpe by default. To rank strategies by Sortino in the two simulations, run either the paired experiment or the sensitivity sweep.
+
+```bash
+python scripts/01_reproduce.py --metric sortino
+python scripts/02_pbo_sensitivity.py --metric sortino
+```
+
+Sortino divides mean P&L by the root mean square of `min(P&L, 0)` over all recorded observations. It uses the same calendar annualization as Sharpe. Entry zeros count and inactive dates have no recorded P&L. To keep rankings comparable across splits, CSCV requires at least three records and one loss in **every** half. Check `eligibility.parquet` before comparing metrics because their eligible rules can differ.
+
+The paired run saves tables under `tables/<scenario>/sortino/` and figures under `figures/sortino/` in the replication directory. The sweep writes `pbo_sensitivity_sortino.csv` and `pbo_sensitivity_sortino_summary.csv` in `results/replication/`. For an existing dated P&L panel, use `run_cscv(pnl, S=10, metric="sortino")`. The RAS bound remains specific to Sharpe.
+
 ### Repository layout
 
 | Directory | What belongs here |

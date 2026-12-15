@@ -11,6 +11,7 @@ from backtest_overfitting.config import load_config
 from backtest_overfitting.cscv import run_cscv, split_blocks
 from backtest_overfitting.main import get_prices, get_strategies
 from backtest_overfitting.overfit_statistics import compute_pbo
+from backtest_overfitting.performance_metrics import METRICS
 
 
 def main():
@@ -20,8 +21,12 @@ def main():
     parser.add_argument("--seeds", nargs="+", type=int, default=settings["market_seeds"])
     parser.add_argument("--blocks", nargs="+", type=int, default=settings["block_counts"])
     parser.add_argument("--n-days", type=int, default=config["n_days"])
-    parser.add_argument("--output", type=Path, default=paths.RESULT_DIR / "pbo_sensitivity.csv")
+    parser.add_argument("--metric", choices=METRICS, default="sharpe")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.output is None:
+        suffix = "" if args.metric == "sharpe" else f"_{args.metric}"
+        args.output = paths.RESULT_DIR / f"pbo_sensitivity{suffix}.csv"
     if len(set(args.seeds)) != len(args.seeds) or len(set(args.blocks)) != len(args.blocks):
         parser.error("Seeds and block counts must each be distinct.")
     if args.n_days < 1:
@@ -43,7 +48,7 @@ def main():
             _, no_signal, seasonal = get_strategies(processed, raw)
             for scenario, pnl in (("no_signal", no_signal), ("seasonal", seasonal)):
                 for blocks in args.blocks:
-                    splits = run_cscv(pnl, S=blocks)
+                    splits = run_cscv(pnl, S=blocks, metric=args.metric)
                     rows.append({
                         "seed": seed,
                         "scenario": scenario,

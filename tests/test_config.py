@@ -31,9 +31,16 @@ class ConfigTests(unittest.TestCase):
                     plot.assert_not_called()
                 else:
                     replication.reproduce(self.filename)
-                    plot.assert_called_once_with("configured_run", 7)
+                    plot.assert_called_once_with("configured_run", 7, metric="sharpe")
                 run.assert_called_once_with(experiment_name="configured_run", base_seed=7,
-                                            S=4, n_days=80, n_times=1)
+                                            S=4, n_days=80, n_times=1, metric="sharpe")
+
+    def test_sortino_is_used_for_both_replication_and_figures(self):
+        self.write_config(self.config)
+        with patch.object(replication, "main") as run, patch.object(replication, "plot_experiment") as plot:
+            replication.reproduce(self.filename, metric="sortino")
+        self.assertEqual(run.call_args.kwargs["metric"], "sortino")
+        plot.assert_called_once_with("configured_run", 7, metric="sortino")
 
     def test_invalid_settings_fail_before_running(self):
         invalid = [None, [], {}, {**self.config, "typo": 1}]

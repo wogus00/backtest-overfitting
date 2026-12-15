@@ -9,6 +9,9 @@ import numpy as np
 import pandas as pd
 
 from . import paths
+from .performance_metrics import (
+    METRICS, calendar_day_weights, column_pnl_ratios, evaluate_pnl_strategies, validate_metric,
+)
 
 
 def require_finite(frame, columns, label):
@@ -16,10 +19,9 @@ def require_finite(frame, columns, label):
         raise ValueError(f"{label}: expected nonempty, finite {columns}")
 
 
-def pooled_dominance(returns, saved_cscv, S):
+def pooled_dominance(returns, saved_cscv, S, metric="sharpe"):
     """Pool individual scores across every OOS split of the saved universe."""
     from .cscv import split_blocks, generate_combinations
-    from .performance_metrics import calendar_day_weights, column_pnl_sharpe_ratios
     from .overfit_statistics import stochastic_dominance
     from tqdm import tqdm
 
@@ -35,7 +37,7 @@ def pooled_dominance(returns, saved_cscv, S):
     pooled = np.empty((len(combinations), returns.shape[1]))
     for split, (_, oos) in enumerate(tqdm(combinations, desc="Pooling OOS scores", unit="split")):
         sample = np.vstack([blocks[i] for i in oos])
-        scores = column_pnl_sharpe_ratios(sample, sum(days[i].sum() for i in oos))
+        scores = column_pnl_ratios(sample, sum(days[i].sum() for i in oos), metric)
         if not np.isfinite(scores).all():
             raise ValueError(f"Split {split}: undefined OOS scores in the saved universe.")
         if (not np.isclose(scores[winners[split]], saved_cscv.performance_oos.iloc[split], rtol=1e-10, atol=1e-12)
@@ -53,20 +55,21 @@ def pooled_dominance(returns, saved_cscv, S):
     return curve, summary
 
 
-def load_dataset(experiment, seed, name):
-    from .performance_metrics import pnl_sharpe_ratio
-
-    scores = paths.tables_dir(experiment, seed) / name / "sharpe"
+def load_dataset(experiment, seed, name, metric="sharpe"):
+    validate_metric(metric)
+    scores = paths.tables_dir(experiment, seed) / name / metric
     cscv = pd.read_parquet(scores / "cscv.parquet")
     if "oos_total_pnl" not in cscv:
         raise ValueError(f"{name}: expected price-unit P&L results. Run make reproduce.")
     performance = pd.read_parquet(scores / "performance.parquet")
     summary = pd.read_csv(scores / "summary.csv").iloc[0]
+    if summary["metric"] != metric:
+        raise ValueError(f"{name}: expected {metric} results.")
     require_finite(cscv, ["performance_is", "performance_oos", "logit"], name)
-    candidates = performance.loc[np.isfinite(performance["sharpe"])]
+    candidates = performance.loc[np.isfinite(performance[metric])]
     if candidates.empty:
-        raise ValueError(f"{name}: no finite full-sample Sharpe ratios")
-    best = candidates.loc[candidates["sharpe"].idxmax()]
+        raise ValueError(f"{name}: no finite full-sample {metric.title()} ratios")
+    best = candidates.loc[candidates[metric].idxmax()]
     returns = pd.read_parquet(paths.processed_dir(experiment, seed) / "returns" / f"{name}.parquet")
     sid = best["strategy_id"]
     if sid not in returns.columns:
@@ -80,9 +83,9 @@ def load_dataset(experiment, seed, name):
     if "date" not in price_frame or not returns.index.equals(pd.DatetimeIndex(price_frame["date"])):
         raise ValueError(f"{name}: stored price dates do not match P&L dates")
     require_finite(returns[[sid]].dropna(), [sid], name)
-    expected = pnl_sharpe_ratio(returns[sid], returns.index[0], returns.index[-1])
-    if not np.isclose(best["sharpe"], expected):
-        raise ValueError(f"{name}: full-sample Sharpe disagrees with recorded P&L")
+    expected = evaluate_pnl_strategies(returns[[sid]], metric)[metric].iloc[0]
+    if not np.isclose(best[metric], expected):
+        raise ValueError(f"{name}: full-sample {metric.title()} disagrees with recorded P&L")
     eligibility = pd.read_parquet(scores / "eligibility.parquet")
     ids = eligibility.loc[eligibility.eligible, "strategy_id"]
     if set(performance.strategy_id) != set(ids) or not cscv.strategy_id.isin(ids).all():
@@ -98,10 +101,10 @@ def load_dataset(experiment, seed, name):
     if not np.isclose(pbo, summary["pbo"]):
         raise ValueError(f"{name}: saved PBO disagrees with logits")
     if not np.isclose(loss, summary["probability_below_oos_benchmark"]) or summary["oos_score_benchmark"] != 0:
-        raise ValueError(f"{name}: saved negative-Sharpe probability disagrees")
+        raise ValueError(f"{name}: saved probability of negative {metric.title()} disagrees")
     if "probability_of_loss" in summary and not np.isclose(loss, summary["probability_of_loss"]):
         raise ValueError(f"{name}: paper loss probability disagrees with OOS scores")
-    dominance, dominance_summary = pooled_dominance(returns[ids], cscv, splits[0])
+    dominance, dominance_summary = pooled_dominance(returns[ids], cscv, splits[0], metric)
     return dict(cscv=cscv, dominance=dominance, summary=summary, best=best,
                 dominance_summary=dominance_summary,
                 returns=returns[sid], prices=prices.to_numpy(),
@@ -144,15 +147,19 @@ def plot_backtest(ax, data):
     ax.set_title("Backtested performance")
     ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=[3, 9]))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
-    ax.tick_params(axis="x", labelrotation=90, pad=-8)
+    ax.tick_params(axis="x", labelrotation=90, pad=2)
     ax.margins(x=.02)
-    # The paper's backtest callout reports PSR as a z statistic.
     observations = returns.dropna()
-    sr = observations.mean() / observations.std(ddof=0)
-    variance = 1 - skew(observations) * sr + (kurtosis(observations, fisher=False) - 1) * sr**2 / 4
-    psr_stat = sr * np.sqrt(len(observations) - 1) / np.sqrt(variance) if variance > 0 else np.nan
     frequency = len(observations) * 365.25 / ((returns.index[-1] - returns.index[0]).days + 1)
-    annotation = f"SR={data['best']['sharpe']:.2f} PSR={psr_stat:.2f} Freq={frequency:.2f}"
+    if data["summary"]["metric"] == "sharpe":
+        # The paper's PSR z statistic is specific to Sharpe.
+        sr = observations.mean() / observations.std(ddof=0)
+        variance = 1 - skew(observations) * sr + (kurtosis(observations, fisher=False) - 1) * sr**2 / 4
+        psr_stat = sr * np.sqrt(len(observations) - 1) / np.sqrt(variance) if variance > 0 else np.nan
+        annotation = f"SR={data['best']['sharpe']:.2f} PSR={psr_stat:.2f}"
+    else:
+        annotation = f"Sortino={data['best']['sortino']:.2f}"
+    annotation += f" Freq={frequency:.2f}"
     ax.text(.04, .94, annotation, transform=ax.transAxes, va="top", bbox=BOX)
     lines = ax.get_lines() + prices_ax.get_lines()
     legend = ax.legend(lines, [line.get_label() for line in lines], loc="center left")
@@ -165,19 +172,20 @@ def plot_degradation(ax, data):
     x, y = c["performance_is"], c["performance_oos"]
     ax.scatter(x, y, s=5, facecolors="red", edgecolors="black", linewidths=.25)
     summary = data["summary"]
+    label = "SR" if summary["metric"] == "sharpe" else "Sortino"
     if len(x) > 2 and np.ptp(x) > 0:
         line = np.array([x.min(), x.max()])
         ax.plot(line, summary["degradation_intercept"] + summary["degradation_slope"] * line,
                 color="black", linewidth=.5)
         adjusted_r2 = 1 - (1 - summary["degradation_r2"]) * (len(x) - 1) / (len(x) - 2)
-        regression = (f"[SR OOS]={summary['degradation_intercept']:.2f}"
-                      f"{summary['degradation_slope']:+.2f}*[SR IS]+err | adjR²={adjusted_r2:.2f}")
+        regression = (f"[{label} OOS]={summary['degradation_intercept']:.2f}"
+                      f"{summary['degradation_slope']:+.2f}*[{label} IS]+err | adjR²={adjusted_r2:.2f}")
     else:
         regression = "Regression undefined (constant or insufficient IS scores)"
     ax.text(.04, .94, regression, transform=ax.transAxes, va="top", fontsize=9, bbox=BOX)
-    ax.text(.04, .04, f"Prob[SR OOS<0]={(y < 0).mean():.2f}",
+    ax.text(.04, .04, f"Prob[{label} OOS<0]={(y < 0).mean():.2f}",
             transform=ax.transAxes, va="bottom", bbox=BOX)
-    ax.set(xlabel="SR IS", ylabel="SR OOS", title="OOS performance degradation")
+    ax.set(xlabel=f"{label} IS", ylabel=f"{label} OOS", title="OOS performance degradation")
     ax.margins(x=.06, y=.18)
 
 
@@ -218,10 +226,13 @@ def plot_dominance(ax, data):
     ax.set_zorder(area_ax.get_zorder() + 1)
     ax.patch.set_visible(False)
     area_ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
-    ax.set(xlabel="SR optimized vs. non-optimized", ylabel="Frequency",
+    label = "SR" if data["summary"]["metric"] == "sharpe" else "Sortino"
+    ax.set(xlabel=f"{label} optimized vs. non-optimized", ylabel="Frequency",
            title="OOS cumulative distribution", ylim=(0, 1))
     ax.yaxis.set_major_formatter(FormatStrFormatter("%.1f"))
-    for axis, position in [(ax, "center left"), (area_ax, "center right")]:
+    # Large positive Sortino scores push most of the distribution to the left.
+    legend_position = "center" if data["summary"]["metric"] == "sortino" else "center left"
+    for axis, position in [(ax, legend_position), (area_ax, "center right")]:
         axis.legend(loc=position).get_frame().set_linewidth(.45)
     return area_ax
 
@@ -230,20 +241,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experiment", default="demo_experiment")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--metric", choices=METRICS, default="sharpe")
     args = parser.parse_args()
-    plot_experiment(args.experiment, args.seed)
+    plot_experiment(args.experiment, args.seed, metric=args.metric)
 
 
-def plot_experiment(experiment, seed):
-    datasets = [load_dataset(experiment, seed, name)
+def plot_experiment(experiment, seed, *, metric="sharpe"):
+    datasets = [load_dataset(experiment, seed, name, metric)
                 for name in ("no_signal", "seasonal")]
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     output = paths.figures_dir(experiment, seed)
-    output.mkdir(parents=True, exist_ok=True)
     tables = paths.tables_dir(experiment, seed)
+    if metric != "sharpe":
+        output = output / metric
+        tables = tables / metric
+    output.mkdir(parents=True, exist_ok=True)
     tables.mkdir(parents=True, exist_ok=True)
     for label, data in zip(("no_signal", "seasonal"), datasets):
         data["dominance"].to_parquet(tables / f"{label}_pooled_dominance.parquet", index=False)

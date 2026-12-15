@@ -6,7 +6,7 @@ from . import paths
 from .config import load_config
 from .synthetic_data import random_walk, random_walk_seasonal, simulation_dates
 from .strategies import generate_strategy_configurations, generate_strategy_returns
-from .performance_metrics import evaluate_pnl_strategies
+from .performance_metrics import METRICS, evaluate_pnl_strategies, validate_metric
 from .cscv import DEFAULT_BLOCKS, run_cscv, split_blocks
 from .plot import plot_experiment
 from .overfit_statistics import performance_degradation, stochastic_dominance, compute_pbo, probability_of_loss
@@ -55,8 +55,8 @@ def get_strategies(directory, price_dir):
     return configurations, returns_no_signal, returns_seasonal
 
 
-def measure_performance(returns, configurations):
-    performance = evaluate_pnl_strategies(returns)
+def measure_performance(returns, configurations, metric="sharpe"):
+    performance = evaluate_pnl_strategies(returns, metric)
 
     return performance.merge(configurations,on="strategy_id",how="left",validate="one_to_one")
 
@@ -150,9 +150,10 @@ def save_results(
     return output_dir
 
 
-def main(experiment_name, n_times=1, *, base_seed=42, S=DEFAULT_BLOCKS, n_days=1000):
+def main(experiment_name, n_times=1, *, base_seed=42, S=DEFAULT_BLOCKS, n_days=1000, metric="sharpe"):
     import json
 
+    validate_metric(metric)
     simulation_dates(n_days)
     split_blocks(np.empty((n_days, 1)), S)
     if isinstance(n_times, bool) or not isinstance(n_times, int) or n_times < 1:
@@ -162,32 +163,35 @@ def main(experiment_name, n_times=1, *, base_seed=42, S=DEFAULT_BLOCKS, n_days=1
         current_data = paths.data_dir(experiment_name, seed)
         current_processed = paths.processed_dir(experiment_name, seed)
         current_results = paths.result_dir(experiment_name, seed)
-        print(f"Experiment: {experiment_name}; seed={seed}; T={n_days}; S={S}")
+        print(f"Experiment: {experiment_name}; seed={seed}; T={n_days}; S={S}; metric={metric}")
         get_prices(current_data, seed=seed, n_days=n_days)
         configurations, ordinary, seasonal = get_strategies(current_processed, current_data)
+        risk = "positive variance" if metric == "sharpe" else "at least one loss (zero target)"
         metadata = dict(experiment=experiment_name, seed=seed, S=S, T=n_days, sigma=1., units="price_unit_pnl",
+                        metric=metric,
                         calendar="Monday-Thursday from 2000-01-01",
                         rng="random.Random(seed).gauss; paired shocks across scenarios",
                         seasonality="0.25 sigma when one plus the number of weekdays strictly "
                                     "between month start and the observation date is at most five",
                         annualization="365.25; each row owns days until the next row; last row owns one day",
-                        eligibility="fixed universe with >2 records and positive variance in every half-split",
-                        dominance_benchmark="mean OOS Sharpe across eligible strategies per split",
+                        eligibility=f"fixed universe with >2 records and {risk} in every half-split",
+                        dominance_benchmark=f"mean OOS {metric.title()} across eligible strategies per split",
                         reproduction="Paper figure seed and CSCV conventions are unverified")
         current_results.mkdir(parents=True, exist_ok=True)
-        (current_results / "experiment.json").write_text(json.dumps(metadata, indent=2) + "\n")
+        filename = "experiment.json" if metric == "sharpe" else f"experiment_{metric}.json"
+        (current_results / filename).write_text(json.dumps(metadata, indent=2) + "\n")
         for name, pnl in (("no_signal", ordinary), ("seasonal", seasonal)):
-            cscv_results = run_cscv(pnl, S=S)
+            cscv_results = run_cscv(pnl, S=S, metric=metric)
             eligibility = cscv_results.attrs["eligibility"]
             ids = eligibility.loc[eligibility.eligible, "strategy_id"].tolist()
             eligible_pnl = pnl[ids]
-            performance = measure_performance(eligible_pnl, configurations)
+            performance = measure_performance(eligible_pnl, configurations, metric)
             validation = run_validation(
                 eligible_pnl,
                 S_values=[s for s in sorted({4, 8, 16, S}) if len(pnl) % s == 0],
                 N_values=sorted({n for n in [10, 50, 100, 500, 1000, len(ids)] if n <= len(ids)}),
                 S=S)
-            summary, dominance = compute_statistics(cscv_results, "sharpe", benchmark=0.)
+            summary, dominance = compute_statistics(cscv_results, metric, benchmark=0.)
             summary.update(S=S, T=len(pnl), n_strategies=len(ids),
                            n_excluded_strategies=len(pnl.columns) - len(ids), units="price_unit_pnl")
             output = save_results(paths.tables_dir(experiment_name, seed), name, performance, cscv_results,
@@ -197,12 +201,12 @@ def main(experiment_name, n_times=1, *, base_seed=42, S=DEFAULT_BLOCKS, n_days=1
     return results
 
 
-def reproduce(config_path=paths.CONFIG):
-    """Run the configured paper replication and render its four CSCV exhibits."""
+def reproduce(config_path=paths.CONFIG, *, metric="sharpe"):
+    """Run the paired experiments and render the selected metric's CSCV exhibits."""
     config = load_config(config_path)
     main(experiment_name=config["experiment"], base_seed=config["seed"],
-         S=config["blocks"], n_days=config["n_days"], n_times=1)
-    plot_experiment(config["experiment"], config["seed"])
+         S=config["blocks"], n_days=config["n_days"], n_times=1, metric=metric)
+    plot_experiment(config["experiment"], config["seed"], metric=metric)
 
 
 def cli():
@@ -214,8 +218,10 @@ def cli():
     parser.add_argument("--n-times", type=int, default=1)
     parser.add_argument("--S", type=int, default=DEFAULT_BLOCKS)
     parser.add_argument("--n-days", type=int, default=1000)
+    parser.add_argument("--metric", choices=METRICS, default="sharpe")
     args = parser.parse_args()
-    main(args.experiment, n_times=args.n_times, base_seed=args.seed, S=args.S, n_days=args.n_days)
+    main(args.experiment, n_times=args.n_times, base_seed=args.seed, S=args.S, n_days=args.n_days,
+         metric=args.metric)
 
 
 if __name__ == "__main__":
