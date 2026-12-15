@@ -1,106 +1,45 @@
+"""Section 4 checks on CSCV splits, rank resolution and PBO estimates."""
 from math import comb
 
 import numpy as np
 import pandas as pd
+
 from .cscv import DEFAULT_BLOCKS, generate_combinations, split_blocks
 
+
 def create_time_blocks(strategy_matrix, S=DEFAULT_BLOCKS):
-    """
-    Divide the strategy-return matrix into S
-    non-overlapping, contiguous time blocks.
-
-    Parameters
-    ----------
-    strategy_matrix : pd.DataFrame
-        T x N matrix of daily strategy returns.
-    S : int
-        Number of time blocks (must be even).
-
-    Returns
-    -------
-    list
-        List of arrays containing row indices
-        for each time block.
-    """
-
+    """Return the row indices for each of S equal, contiguous blocks."""
     row_indices = np.arange(len(strategy_matrix))[:, None]
     return [block[:, 0] for block in split_blocks(row_indices, S)]
 
 
-################################################################################################################################################
-
-
 def generate_cscv_combinations(blocks):
-    """
-    Generate every symmetric IS/OOS combination.
-
-    Parameters
-    ----------
-    blocks : list
-        List of contiguous time-block indices.
-
-    Returns
-    -------
-    list
-        Pairs of IS and OOS row indices.
-    """
-
-    # STEP 1: Determine the number of blocks
+    """Return training and test row indices in date order for every split."""
     S = len(blocks)
-
-    # STEP 3: Store the IS/OOS splits
     splits = []
-
     for is_blocks, oos_blocks in generate_combinations(S):
-
-        # Combine the row indices in chronological order
-        is_indices = np.sort(
-            np.concatenate([blocks[i] for i in is_blocks])
-        )
-
-        oos_indices = np.sort(
-            np.concatenate([blocks[i] for i in oos_blocks])
-        )
-
-        # Save both sets of indices
+        is_indices = np.sort(np.concatenate([blocks[i] for i in is_blocks]))
+        oos_indices = np.sort(np.concatenate([blocks[i] for i in oos_blocks]))
         splits.append((is_indices, oos_indices))
-
     return splits
-
-#################################################################################################################################################
 
 
 def validate_effect_of_S(strategy_matrix, S_values=None):
-    """
-    Examine how changing S affects CSCV partitioning
-    and the number of possible IS/OOS combinations.
+    """Report block sizes and split counts for each S without estimating PBO.
 
-    Does not calculate PBO. The paper's binomial SE bound is reported as
-    a heuristic, not a calibrated standard error for dependent CSCV splits.
+    CSCV splits share observations, so the paper's binomial standard error
+    bound serves only as a rough guide.
     """
-
     if S_values is None:
         S_values = [s for s in [4, 6, 8, 10, 12, 16, 20]
                     if s <= len(strategy_matrix) and len(strategy_matrix) % s == 0]
 
-    # Number of observations in the return matrix
     T = len(strategy_matrix)
-
-    # Store results for each tested value of S
     results = []
-
     for S in S_values:
-
-        # Divide observations into S contiguous blocks
         blocks = create_time_blocks(strategy_matrix, S=S)
-
-        # Count all possible symmetric IS/OOS combinations
         n_combinations = comb(S, S // 2)
-
-        # Record the size of the resulting time blocks
         block_sizes = [len(block) for block in blocks]
-
-        # Save statistics for this value of S
         results.append({
             "S": S,
             "T": T,
@@ -115,19 +54,8 @@ def validate_effect_of_S(strategy_matrix, S_values=None):
     return pd.DataFrame(results)
 
 
-#######################################################################################################################
-
-
 def validate_effect_of_N(strategy_matrix, N_values=None):
-    """
-    Examine how the number of strategies (N)
-    affects the resolution of relative OOS ranks.
-
-    Section 4's theoretical ranks assume no ties. This does not measure
-    observed ranks or PBO sensitivity to the chosen strategy universe.
-    """
-
-    # Total available strategies
+    """Compute theoretical OOS rank spacing and logit limits assuming no ties."""
     total_strategies = strategy_matrix.shape[1]
     if total_strategies < 2:
         raise ValueError("At least two strategies are required.")
@@ -135,34 +63,18 @@ def validate_effect_of_N(strategy_matrix, N_values=None):
         N_values = sorted({n for n in [10, 50, 100, 500, 1000, total_strategies]
                            if 2 <= n <= total_strategies})
 
-    # Store the results
     results = []
-
     for N in N_values:
-
-        # Check that N is valid
         if isinstance(N, (bool, np.bool_)) or not isinstance(N, (int, np.integer)) or N < 2 or N > total_strategies:
             raise ValueError(
                 f"N must be an integer between 2 and {total_strategies}"
             )
 
-        # Select N strategies from the return matrix
         subset = strategy_matrix.iloc[:, :N]
-
-        # Compute the spacing between adjacent relative ranks
+        # Dividing by N + 1 keeps both extreme ranks strictly inside (0, 1).
         rank_resolution = 1 / (N + 1)
-
-        # Calculate the possible relative rank values
-        relative_ranks = (
-            np.arange(1, N + 1) / (N + 1)
-        )
-
-        # Convert ranks into logits
-        logits = np.log(
-            relative_ranks / (1 - relative_ranks)
-        )
-
-        # Store characteristics of this N
+        relative_ranks = np.arange(1, N + 1) / (N + 1)
+        logits = np.log(relative_ranks / (1 - relative_ranks))
         results.append({
             "N": N,
             "columns": subset.shape[1],
@@ -175,47 +87,24 @@ def validate_effect_of_N(strategy_matrix, N_values=None):
     return pd.DataFrame(results)
 
 
-######################################################################################################################
-
-
 def validate_temporal_dependence(strategy_matrix, S=DEFAULT_BLOCKS):
-    """
-    Verify that CSCV preserves chronological order
-    within each contiguous time block.
+    """Check row order, coverage and symmetry in each CSCV split.
 
-    This checks block integrity and boundary effects,
-    not whether all temporal dependence is preserved.
+    Gaps mark nonadjacent blocks. Row indices alone cannot tell us how
+    much serial dependence survives the split.
     """
-
-    # STEP 1: Divide the matrix into time blocks
     blocks = create_time_blocks(strategy_matrix, S=S)
-
-    # STEP 2: Generate every IS/OOS combination
     splits = generate_cscv_combinations(blocks)
     training_sets = {is_idx.tobytes() for is_idx, _ in splits}
 
     results = []
-
-    # STEP 3: Check each IS/OOS split
     for split_id, (is_idx, oos_idx) in enumerate(splits):
-
-        # Indices should remain chronologically ordered
         is_ordered = np.all(np.diff(is_idx) > 0)
         oos_ordered = np.all(np.diff(oos_idx) > 0)
-
-        # Count jumps between nonconsecutive observations
         is_gaps = np.sum(np.diff(is_idx) > 1)
         oos_gaps = np.sum(np.diff(oos_idx) > 1)
-
-        # Check that IS and OOS have no overlap
-        no_overlap = (
-            len(np.intersect1d(is_idx, oos_idx)) == 0
-        )
-
-        # Verify every original row is assigned
-        complete_split = (
-            np.array_equal(np.sort(np.r_[is_idx, oos_idx]), np.arange(len(strategy_matrix)))
-        )
+        no_overlap = len(np.intersect1d(is_idx, oos_idx)) == 0
+        complete_split = np.array_equal(np.sort(np.r_[is_idx, oos_idx]), np.arange(len(strategy_matrix)))
 
         results.append({
             "split": split_id,
@@ -232,32 +121,11 @@ def validate_temporal_dependence(strategy_matrix, S=DEFAULT_BLOCKS):
     return pd.DataFrame(results)
 
 
-#####################################################################################################################
-
-
 def validate_pbo_accuracy(estimated_pbo, reference_pbo):
-    """
-    Evaluate CSCV PBO estimation accuracy against
-    reference overfitting probabilities.
-
-    Parameters
-    ----------
-    estimated_pbo : array-like
-        CSCV PBO estimates from the main implementation.
-    reference_pbo : array-like
-        Reference probabilities from independent experiments.
-
-    Returns
-    -------
-    dict
-        Bias, MAE, and RMSE.
-    """
-
-    # STEP 1: Convert the inputs into NumPy arrays
+    """Return bias, MAE and RMSE for PBO estimates paired with independent references."""
     estimated = np.asarray(estimated_pbo, dtype=float)
     reference = np.asarray(reference_pbo, dtype=float)
 
-    # STEP 2: Validate the inputs
     if estimated.shape != reference.shape:
         raise ValueError("The arrays must have the same shape.")
 
@@ -273,10 +141,7 @@ def validate_pbo_accuracy(estimated_pbo, reference_pbo):
     if np.any((reference < 0) | (reference > 1)):
         raise ValueError("Reference PBO must be between 0 and 1.")
 
-    # STEP 3: Calculate estimation errors
     errors = estimated - reference
-
-    # STEP 4: Compute summary statistics
     bias = np.mean(errors)
     mae = np.mean(np.abs(errors))
     rmse = np.sqrt(np.mean(errors**2))
@@ -287,9 +152,6 @@ def validate_pbo_accuracy(estimated_pbo, reference_pbo):
         "rmse": float(rmse),
         "n_scenarios": int(estimated.size)
     }
-
-
-################################################################################
 
 
 if __name__ == "__main__":

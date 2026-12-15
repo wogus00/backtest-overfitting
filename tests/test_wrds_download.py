@@ -1,4 +1,4 @@
-"""Exercise the licensed download boundary without using a WRDS account."""
+"""Check the CRSP query and CSV refresh with a mock WRDS connection."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace

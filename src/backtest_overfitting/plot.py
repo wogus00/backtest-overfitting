@@ -1,7 +1,6 @@
-"""Plot saved Sharpe experiments, replaying OOS scoring for pooled dominance.
+"""Rebuild the replication figures and pooled dominance tests from saved runs.
 
-Run: python -m backtest_overfitting.plot --experiment demo_experiment --seed 42
-Requires numpy, pandas, pyarrow, and matplotlib.
+    python -m backtest_overfitting.plot --experiment demo_experiment --seed 42
 """
 import argparse
 import math
@@ -32,7 +31,7 @@ def pooled_dominance(returns, saved_cscv, S):
         raise ValueError("Saved winners must belong to the fixed strategy universe.")
     winners = returns.columns.get_indexer(saved_cscv.strategy_id)
     days = np.split(calendar_day_weights(returns.index), S)
-    # shortcut: pooled scores live in RAM; use disk-backed sorting if large S exceeds memory.
+    # The pooled benchmark gives each strategy one score per split.
     pooled = np.empty((len(combinations), returns.shape[1]))
     for split, (_, oos) in enumerate(tqdm(combinations, desc="Pooling OOS scores", unit="split")):
         sample = np.vstack([blocks[i] for i in oos])
@@ -109,7 +108,6 @@ def load_dataset(experiment, seed, name):
                 T=len(returns), N=len(ids), S=splits[0])
 
 
-# Keep consistent serif typography across saved plots.
 PAPER_STYLE = {
     "font.family": "serif", "font.serif": ["Times New Roman", "Times", "STIXGeneral"],
     "font.size": 10, "axes.titlesize": 12, "axes.labelsize": 10,
@@ -148,7 +146,7 @@ def plot_backtest(ax, data):
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
     ax.tick_params(axis="x", labelrotation=90, pad=-8)
     ax.margins(x=.02)
-    # PSR in the paper's callout is a z statistic, not the saved PSR probability.
+    # The paper's backtest callout reports PSR as a z statistic.
     observations = returns.dropna()
     sr = observations.mean() / observations.std(ddof=0)
     variance = 1 - skew(observations) * sr + (kurtosis(observations, fisher=False) - 1) * sr**2 / 4
@@ -187,7 +185,7 @@ def plot_logits(ax, data):
     from matplotlib.ticker import FormatStrFormatter
 
     values = data["cscv"]["logit"].to_numpy()
-    # Match the paper's narrow bars; do not smooth or resample observations.
+    # Zero is the PBO cutoff, so it falls on a bin edge.
     extent = max(6, 2 * math.ceil(np.abs(values).max() / 2))
     bins = np.linspace(-extent, extent, 51)
     heights, _, _ = ax.hist(values, bins=bins, density=True, color="#459b45",
@@ -264,7 +262,6 @@ def plot_experiment(experiment, seed):
                 fig.tight_layout()
                 fig.savefig(output / f"{label}_{name}.png", dpi=250)
                 plt.close(fig)
-        # Retain the overview using the same four panels.
         fig, axes = plt.subplots(4, 2, figsize=(14, 17))
         fig.subplots_adjust(left=.08, right=.91, bottom=.055, top=.94, hspace=.45, wspace=.5)
         for col, data in enumerate(datasets):

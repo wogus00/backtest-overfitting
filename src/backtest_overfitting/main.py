@@ -7,7 +7,7 @@ from .config import load_config
 from .synthetic_data import random_walk, random_walk_seasonal, simulation_dates
 from .strategies import generate_strategy_configurations, generate_strategy_returns
 from .performance_metrics import evaluate_pnl_strategies
-from .cscv import DEFAULT_BLOCKS, run_cscv, score_columns as score_columns, split_blocks
+from .cscv import DEFAULT_BLOCKS, run_cscv, split_blocks
 from .plot import plot_experiment
 from .overfit_statistics import performance_degradation, stochastic_dominance, compute_pbo, probability_of_loss
 from .cscv_validation import (validate_effect_of_S, 
@@ -93,7 +93,7 @@ def run_validation(
     estimated_pbo=None,
     reference_pbo=None,
 ):
-    """Section 4 structural diagnostics; optional errors need external references."""
+    """Run the Section 4 checks and measure PBO errors when reference values are available."""
     if (estimated_pbo is None) != (reference_pbo is None):
         raise ValueError(
             "Provide both estimated_pbo and reference_pbo, or neither."
@@ -131,10 +131,7 @@ def save_results(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     performance.to_parquet(output_dir / "performance.parquet", index=False)
-    if (output_dir / "performance.csv").exists():
-        performance.to_csv(output_dir / "performance.csv", index=False)
-    if "eligibility" in cscv_results.attrs:
-        cscv_results.attrs["eligibility"].to_parquet(output_dir / "eligibility.parquet", index=False)
+    cscv_results.attrs["eligibility"].to_parquet(output_dir / "eligibility.parquet", index=False)
     records = cscv_results.copy()
     records.attrs = {}
     records.to_parquet(output_dir / "cscv.parquet", index=False)
@@ -146,18 +143,16 @@ def save_results(
                   "integrated_cdf_difference": dominance["sd2"]}).to_parquet(output_dir / "dominance.parquet", index=False)
 
     for name, result in validation.items():
-        # PBO accuracy returns a dict; other checks return DataFrames.
+        # The optional PBO error summary fits in one row.
         table = pd.DataFrame([result]) if isinstance(result, dict) else result
         table.to_parquet(output_dir / f"validation_{name}.parquet",index=False)
 
     return output_dir
 
 
-def main(experiment_name, n_times=1, real_data=False, base_seed=42, S=DEFAULT_BLOCKS, n_days=1000):
+def main(experiment_name, n_times=1, *, base_seed=42, S=DEFAULT_BLOCKS, n_days=1000):
     import json
 
-    if real_data:
-        raise NotImplementedError("This runner implements the synthetic P&L experiment.")
     simulation_dates(n_days)
     split_blocks(np.empty((n_days, 1)), S)
     if isinstance(n_times, bool) or not isinstance(n_times, int) or n_times < 1:

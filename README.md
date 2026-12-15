@@ -1,10 +1,15 @@
 # Backtest Diagnostics in Simulated and Real Markets
 
-**IEOR E4576 final project.** We replicate the two seasonal trading experiments in David H. Bailey, Jonathan M. Borwein, Marcos López de Prado and Qiji Jim Zhu’s *The Probability of Backtest Overfitting*. We then apply Rademacher Anti-Serum (RAS) to the same strategies on the original simulations and on the historical S&P 500 price index. [Paper, Section 6](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf) · [Presentation](report/Backtest%20Diagnostics.pptx)
+**IEOR E4576 final project.** We replicate the two seasonal trading experiments in David H. Bailey, Jonathan M. Borwein, Marcos López de Prado and Qiji Jim Zhu’s *The Probability of Backtest Overfitting*. [Paper, Section 6](https://www.davidhbailey.com/dhbpapers/backtest-prob.pdf) · [Presentation](report/Backtest%20Diagnostics.pptx)
 
 **Team**
 
-_Names and Columbia UNIs to be added by the team._
+| Name | Columbia UNI |
+| --- | --- |
+| Jake Grossman | (jag2467) |
+| Jae Park | (jp4880) |
+
+**Revised scope.** With instructor approval, we narrowed the original proposal to one ranking metric, the Sharpe ratio, and one historical market, the S&P 500 price index. Across both simulations and the index, we test the same 7,600 trading rules. We measure how often the training winner falls below the held-out median and use Rademacher Anti-Serum (RAS) to check whether the best full-sample Sharpe has a positive lower bound after adjusting for the search.
 
 ## 1. Findings
 
@@ -16,6 +21,8 @@ Seasonality reduced the probability of backtest overfitting (PBO) in 18 of 20 pa
 - **Matched search.** A rule specifies a monthly entry day, holding period, stop and direction. Fix the ordered grid from the replication calendar before observing prices and apply the same rules to both simulations and the index. The reported panels have 7,600 eligible strategies. Existing positions earn each day’s price change. The index stop scale uses only the 252 daily changes before the evaluation period.
 - **RAS.** On the same dates and eligible columns, fill inactive P&L with zero and divide each rule by its sample standard deviation over that window. This gives nonannualized, full-calendar Sharpe. Flip one sign per date across all rules together and take the best signed mean in each of 1,000 draws. Subtract twice the mean of those maxima and the sampling-error term from each raw Sharpe. The confidence parameter is 0.10. The appendix repeats the adjustment on the first 100 ordered rules and on the full grid. [RAS formula](src/ras/core.py) · [PBO/RAS comparison](src/ras/pbo_comparison.py)
 - **Interpretation.** PBO uses recorded price-unit P&L, including entry zeros. Its selection uses only training-block scores. Eligibility requires a defined Sharpe in every half and all 7,600 predetermined rules pass in the reported runs. CSCV can place earlier dates in the held-out half. RAS uses full-window volatility for a retrospective statistic. Its confidence coverage under dependent trading P&L is unverified. The expanding index windows overlap and measure outcomes for one historical path.
+
+**RAS reference.** Paleologo, G. A. (2025). *The Elements of Quantitative Investing*. John Wiley & Sons. See chapter 8, §8.3, “The Rademacher Anti-Serum (RAS),” especially equation (8.3) and Procedure 8.2 on p. 204 for the Sharpe adjustment. ISBN 978-1-394-26545-9.
 
 ## 3. Setup and data
 
@@ -126,18 +133,3 @@ and grouped counts, means, standard deviations, and ranges to
 ## 7. Results map
 
 The primary replication directory is `results/replication/demo_experiment/seed_42/`. Extension tables and figures are generated in `results/extension/tables/` and `results/extension/figures/`. The two notebooks explore the results after the command-line build.
-
-| Deck evidence | Producing script | Output and how to read it |
-| --- | --- | --- |
-| Slides 2–4. Published values, CSCV settings and replication headline table | Paper Section 6 and `01_reproduce.py` | The table in README section 5 transcribes the paper. For each simulated scenario, `tables/<scenario>/sharpe/summary.csv` gives PBO, negative OOS Sharpe and the regression slope. `cscv.parquet` contains the 252 splits. `experiment.json` records the calendar, blocks and seed. |
-| Slides 4–5. Replication exhibits and dominance gap | `01_reproduce.py` | Replication `figures/<scenario>_{backtest,degradation,logits,dominance}.png` and `figures/comparison.{png,pdf}`. The scenario tables include `performance.parquet`, `eligibility.parquet`, `dominance.parquet` and the `validation_*.parquet` diagnostics. `tables/pooled_dominance_summary.csv` and `tables/<scenario>_pooled_dominance.parquet` give the pooled tests and CDFs. |
-| Slide 5. Seed ranges and block-count sensitivity | `03_compare_ras_pbo.py` or `02_pbo_sensitivity.py` | `results/replication/pbo_sensitivity.csv` and `pbo_sensitivity_summary.csv` give individual estimates and grouped ranges. Pair seeds before counting improvements. |
-| Slides 6–7. Same-data extension and winning Sharpe figure | `03_compare_ras_pbo.py` | Extension `ras_pbo_by_seed.csv`, `ras_pbo_seed_comparison.png` and `ras_winning_sharpe.png`. Use 10 blocks and seeds 0–19 for the chart. Average each market’s best raw and adjusted Sharpe after selecting its winner. The separate replication seed appears in the CSV. |
-| Slides 8 and 11. Historical PBO, dates and two simulated control lines | `03_compare_ras_pbo.py` and `05_sp500_pbo_windows.py` | `simulated_pbo_by_window.csv` contains each seed and scenario. Average PBO by `T,scenario`. Join by `T` to `sp500_pbo_by_window.csv` for index PBO, date ranges and split counts. `sp500_sample.csv` accounts for calibration and unused dates. |
-| Matched 1,000-session index comparison by block count | `04_compare_sp500_pbo.py` | `sp500_pbo_comparison.csv` compares historical PBO against each simulated distribution. The generated `sp500_splits/` directory also holds the split-level Parquet files from scripts 04 and 05. |
-| Slides 9–10. S&P 500 Sharpe bounds and conclusion | `05_sp500_pbo_windows.py` | `sp500_ras_by_window.csv` gives each window’s best raw Sharpe, penalty, best adjusted bound and count of positive bounds. Read alongside the PBO table for the same window. |
-| Slide 12. Search size and incremental penalty | `03_compare_ras_pbo.py` | `ras_search_size.csv` gives both scenarios for the replication seed. Read the seasonal rows for the 100-rule and 7,600-rule searches. Subtract unrounded values before rounding differences for display. |
-| Slides 13–14. Four-block CSCV example and worked PBO | `04_compare_sp500_pbo.py` | `sp500_splits/cscv_S4.parquet` gives the six held-out ranks in `split_id` order. A through D label consecutive blocks. The `S=4` row in `sp500_pbo_comparison.csv` gives the below-median count and PBO for those splits. |
-| Slides 15–16. RAS sign draws and the longest index window | `05_sp500_pbo_windows.py` | `configs/config.yaml` sets the draw count and confidence parameter. In `sp500_ras_by_window.csv`, twice the reported complexity gives the search penalty. The rest of the total penalty is the sampling allowance. Compare the bound with PBO in the matching row of `sp500_pbo_by_window.csv`. |
-
-For Q&A, start with the individual split tables for a PBO question and the window or seed tables for a RAS question. [Replication walkthrough](notebooks/walkthrough.ipynb) · [RAS comparison notebook](notebooks/ras_pbo_comparison.ipynb)

@@ -1,4 +1,4 @@
-"""Repository paths for the editable research project."""
+"""Paths for the study configuration, data and results."""
 from pathlib import Path
 
 

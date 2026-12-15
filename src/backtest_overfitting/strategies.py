@@ -24,16 +24,15 @@ def _entry_positions(dates):
     interior = pd.date_range(first + pd.Timedelta(days=1),
                              dates[0].normalize() - pd.Timedelta(days=1))
     # The first-month offset is one plus the weekdays between month start and the first observation.
-    ordinals[months == months[0]] += 1 + np.count_nonzero(interior.dayofweek < 5)
+    ordinals[months == months[0]] += 1 + np.count_nonzero(interior.day_of_week < 5)
     return {day: np.flatnonzero(ordinals == day) for day in range(1, 30)}
 
 
 def generate_strategy_configurations(dates=None):
-    """Candidate grid; optional dates exclude entry ordinals never observed.
+    """Build the monthly trading grid, optionally restricted to observed entry days.
 
-    holding_period is 0..20; stop_loss is a signed sigma multiple (-10..0).
-    Without dates, all entry ordinals 1..29 are candidates. The P&L
-    generator subsequently omits candidates with two or fewer observations.
+    Entry days range from 1 to 29, holding periods from 0 to 20 and stop
+    thresholds from -10 to 0 in units of sigma.
     """
     entry_days = range(1, 30)
     if dates is not None:
@@ -51,7 +50,7 @@ def generate_strategy_configurations(dates=None):
 def matched_strategy_grid(dates):
     """The replication's tradable IDs, fixed from its calendar before observing prices."""
     grid = generate_strategy_configurations(dates)
-    # The entry condition is strictly above the stop. Both zero cases always stay flat.
+    # Zero holding periods and zero stops both prevent entry.
     return grid.loc[(grid.holding_period > 0) & (grid.stop_loss < 0)]
 
 
@@ -88,7 +87,7 @@ def _trade_pnl(values, entries, holding_period, stop_threshold, side):
                     reference += 1
         if age is None:
             continue
-        # Set today's position before recording today's P&L.
+        # Yesterday's position earns today's price change, including on the exit date.
         position = side if age < holding_period and accumulated > stop_threshold else 0
         if position != 0 or previous_position != 0:
             observations[i] = previous_position * (values[i] - values[i - 1])

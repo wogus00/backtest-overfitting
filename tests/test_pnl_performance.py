@@ -1,4 +1,4 @@
-"""Checks for full-sample Sharpe on calendar-aligned P&L."""
+"""Checks for full-sample and split-level Sharpe on calendar-aligned P&L."""
 import unittest
 
 import numpy as np
@@ -10,6 +10,21 @@ from backtest_overfitting.main import measure_performance
 
 
 class PnLPerformanceTests(unittest.TestCase):
+    def test_splits_preserve_original_ids_and_add_recorded_pnl_after_filtering(self):
+        pnl = pd.DataFrame({
+            11: np.zeros(8),
+            20: [0., 1., 2., np.nan, 0., -2., -3., np.nan],
+            42: [0., -1., -2., np.nan, 0., 2., 3., np.nan],
+        }, index=pd.date_range("2020-01-01", periods=8))
+
+        splits = run_cscv(pnl, S=2)
+        eligibility = splits.attrs["eligibility"].set_index("strategy_id")
+        self.assertEqual(eligibility.eligible.to_dict(), {11: False, 20: True, 42: True})
+        self.assertEqual(splits.selected_idx.tolist(), [1, 2])
+        self.assertEqual(splits.strategy_id.tolist(), [20, 42])
+        self.assertEqual(splits.oos_recorded_observations.tolist(), [3, 3])
+        self.assertEqual(splits.oos_total_pnl.tolist(), [-5., -3.])
+
     def test_block_scores_reproduce_direct_split_scoring_with_missing_values_and_ties(self):
         rng = np.random.default_rng(5)
         data = rng.normal(size=(60, 6))
@@ -30,14 +45,14 @@ class PnLPerformanceTests(unittest.TestCase):
                                        [ins[selected], out[selected], out.mean()], atol=1e-12)
 
     def test_recorded_zero_population_std_and_inclusive_calendar_duration(self):
-        # Four records: mean 0.5, population variance 1.25; window is 11 days.
+        # Four P&Ls in an 11-day window give a mean of 0.5 and population variance of 1.25.
         pnl = pd.Series([np.nan, 0., 1., -1., 2., np.nan],
                         index=pd.to_datetime(["2020-01-01", "2020-01-03", "2020-01-06",
                                               "2020-01-07", "2020-01-09", "2020-01-11"]))
         expected = .5 / np.sqrt(1.25) * np.sqrt(4 * 365.25 / 11)
         result = pnl_sharpe_ratio(pnl, pnl.index[0], pnl.index[-1])
         self.assertAlmostEqual(result, expected)
-        # Neither padding inactive days with zero nor removing recorded zeros is valid.
+        # The recorded zero counts toward the sample size. The two NaNs do not.
         self.assertNotAlmostEqual(result, pnl_sharpe_ratio(pnl.fillna(0.), pnl.index[0], pnl.index[-1]))
         self.assertNotAlmostEqual(result, pnl_sharpe_ratio(pnl[pnl != 0], pnl.index[0], pnl.index[-1]))
 

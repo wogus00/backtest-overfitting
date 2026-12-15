@@ -51,7 +51,7 @@ def stochastic_dominance(cscv_results, benchmark_scores=None):
         if benchmark.ndim != 1 or not len(benchmark) or not np.isfinite(benchmark).all():
             raise ValueError("Expected a nonempty, finite 1D benchmark score population.")
 
-    # Evaluate empirical CDFs at all observed values
+    # Either CDF can jump at any score in the combined sample.
     x = np.unique(np.concatenate([selected, benchmark]))
 
     selected_sorted = np.sort(selected)
@@ -65,7 +65,7 @@ def stochastic_dominance(cscv_results, benchmark_scores=None):
         benchmark_sorted, x, side="right"
     ) / len(benchmark)
 
-    # First-order stochastic dominance
+    # First-order dominance requires the winners' CDF to stay at or below the benchmark.
     difference = F_benchmark - F_selected
 
     tol = 1e-10
@@ -75,7 +75,7 @@ def stochastic_dominance(cscv_results, benchmark_scores=None):
         and np.any(difference > tol)
     )
 
-    # Second-order stochastic dominance
+    # The CDF gap is constant between scores, so left rectangles give its exact integral.
     sd2 = np.zeros(len(x))
 
     sd2[1:] = np.cumsum(difference[:-1] * np.diff(x))

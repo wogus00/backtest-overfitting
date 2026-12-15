@@ -68,6 +68,8 @@ def check_deck():
         rank_rows.append([train, test, "Bottom half" if rank < 0.5 else "Top half"])
         rank_notes.append(f"{train} ({rank:.2%})")
     longest = ras.iloc[-1]
+    longest_pbo = hist.loc[longest.name]
+    below_median = f"{longest_pbo.below_median_splits} of {longest_pbo.n_splits}"
     search_penalty = 2 * longest.complexity
     with ZipFile(report / "Backtest Diagnostics.pptx") as deck:
         slides = {i: ET.fromstring(deck.read(f"ppt/slides/slide{i}.xml")) for i in range(1, 17)}
@@ -112,16 +114,19 @@ def check_deck():
             7: [f"{(paired.pbo.seasonal < paired.pbo.no_signal).sum()} of {n_pairs}",
                 f"all {(paired.best_adjusted_bound.seasonal > paired.best_adjusted_bound.no_signal).sum()}",
                 *[_signed(x) for x in seeds.groupby("scenario")[["best_empirical_sharpe", "best_adjusted_bound"]].mean().to_numpy().flat]],
-            8: [f"{int(hist.iloc[-1].below_median_splits)} of {int(hist.iloc[-1].n_splits)}"],
+            8: [below_median],
             9: [f"{ras.haircut.iloc[0]:.3f}", f"{ras.haircut.iloc[-1]:.3f}"],
+            10: [f"{n_pairs} paired simulations", f"{paired.pbo.no_signal.mean():.2%}",
+                 f"{paired.pbo.seasonal.mean():.2%}", f"{longest.n_strategies:,} rules",
+                 f"{longest.name:,} trading days", f"{below_median} tests", f"{longest_pbo.pbo:.2%}",
+                 _signed(longest.best_empirical_sharpe), _signed(longest.best_adjusted_bound)],
             12: [f"{search.best_empirical_sharpe.diff().iloc[-1]:.3f}", f"{search.haircut.diff().iloc[-1]:.3f}"],
             13: [f"{four_block['T']:,} S&P 500 trading days", f"groups of {four_block['T'] // 4} days"],
             14: [f"{four_block.sp500_below_median_splits} of {four_block.n_splits} tests",
                  f"about {four_block.sp500_pbo:.0%}", f"exact PBO is {four_block.sp500_pbo:.2%}", *rank_notes],
             15: [f"{study['sign_draws']:,} replays", f"δ = {study['delta']:.2f}"],
             16: [f"{longest.name:,} S&P 500 trading days", f"{longest.n_strategies:,} rules",
-                 f"{hist.iloc[-1].below_median_splits} of {hist.iloc[-1].n_splits} tests",
-                 f"{hist.iloc[-1].pbo:.2%}", f"{_signed(longest.best_empirical_sharpe, 2)} Sharpe",
+                 f"{below_median} tests", f"{longest_pbo.pbo:.2%}", f"{_signed(longest.best_empirical_sharpe, 2)} Sharpe",
                  _signed(longest.best_adjusted_bound, 2),
                  f"raw Sharpe was {_signed(longest.best_empirical_sharpe, 4)}",
                  f"search adjustment of {_signed(-search_penalty, 4)}",

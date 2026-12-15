@@ -14,7 +14,7 @@ def simulation_dates(n_days=1000):
 
 
 def random_walk(n_days=1000, initial_price=0.0, sigma=1.0, seed=42):
-    """Additive Gaussian price walk; sigma is in price units, not percent."""
+    """Generate a Gaussian walk with daily volatility sigma in price units."""
     simulation_dates(n_days)
     if not np.isfinite(sigma) or sigma <= 0 or not np.isfinite(initial_price):
         raise ValueError("sigma must be positive and finite; initial_price must be finite.")
@@ -29,7 +29,7 @@ def random_walk_seasonal(n_days=1000, initial_price=0.0, sigma=1.0, seed=42):
     dates = simulation_dates(n_days)
     starts = dates.to_numpy(dtype="datetime64[M]").astype("datetime64[D]")
     days = dates.to_numpy(dtype="datetime64[D]")
-    # Count weekdays strictly between month start and the observation date, plus one.
+    # The authors count Fridays toward the drift window even though prices skip Fridays.
     business_day = 1 + np.maximum(0, np.busday_count(starts + np.timedelta64(1, "D"), days))
     shift = np.where(business_day <= 5, .25 * sigma, 0.)
     return prices + np.cumsum(shift)

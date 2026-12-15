@@ -1,22 +1,15 @@
-
+"""Compare PBO and RAS on matched strategy panels."""
 import numpy as np
-import pandas as pd
 
-from backtest_overfitting import paths
 from backtest_overfitting.cscv import run_cscv
 from backtest_overfitting.overfit_statistics import compute_pbo
 from ras.core import ras_sharpe
 
 
 def prepare_pbo_data_for_ras(returns):
-    """
-    Convert the saved PBO strategy P&L matrix into
-    volatility-normalized observations for RAS.
+    """Scale each rule's P&L by its full-calendar sample standard deviation.
 
-    Exploratory convention:
-    - Unrecorded P&L is treated as zero.
-    - Volatility is calculated over the full calendar.
-    - The original return matrix is not modified.
+    RAS counts inactive days as zero. CSCV still needs the original gaps.
     """
     calendar_pnl = returns.fillna(0.0)
 
@@ -68,35 +61,3 @@ def compare_pbo_and_ras(returns, block_counts, B=1000, delta=0.1, sign_seed=42):
             **ras_by_universe[columns],
         })
     return rows
-
-
-def run_ras_on_pbo_data(
-    experiment="demo_experiment",
-    seed=42,
-    B=1000,
-    delta=0.1,
-    n_strategies=None,
-):
-    """
-    Run the existing RAS implementation on saved
-    PBO simulation data.
-    """
-    returns_dir = paths.processed_dir(experiment, seed) / "returns"
-
-    results = {}
-
-    for scenario in ("no_signal", "seasonal"):
-        returns = pd.read_parquet(
-            returns_dir / f"{scenario}.parquet"
-        )
-
-        if n_strategies is not None:
-            returns = returns.iloc[:, :n_strategies]
-
-        results[scenario] = {
-            "strategies": returns.shape[1],
-            "observations": len(returns),
-            **summarize_ras(returns, B, delta, seed),
-        }
-
-    return pd.DataFrame.from_dict(results, orient="index")

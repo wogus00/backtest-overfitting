@@ -1,4 +1,4 @@
-"""Download the configured CRSP S&P 500 sample using the user's WRDS account."""
+"""Download the S&P 500 price index from CRSP via WRDS."""
 from backtest_overfitting.get_real_data import main
 
 

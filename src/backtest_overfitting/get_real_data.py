@@ -28,7 +28,6 @@ def download_sp500(
             raise
         raise SystemExit("Install the WRDS client with: python -m pip install -e '.[wrds]'") from error
 
-    # Connect to WRDS; authentication is handled by WRDS
     db = wrds.Connection()
 
     try:
@@ -82,15 +81,7 @@ def download_sp500(
 
 
 def load_wrds_prices(csv_path, date_col, price_col):
-    """
-    Convert a WRDS S&P 500 CSV into the price format
-    expected by the existing strategy generator.
-
-    Returns
-    -------
-    pd.Series
-        Date-indexed price levels, named "price".
-    """
+    """Read the WRDS CSV as a price series indexed by trading date."""
     csv_path = Path(csv_path)
 
     if not csv_path.is_file():
@@ -112,7 +103,6 @@ def load_wrds_prices(csv_path, date_col, price_col):
         "price": prices,
     })
 
-    # Reject malformed or missing observations.
     if data.isna().any().any():
         raise ValueError("WRDS data contains invalid dates or prices.")
 
@@ -137,20 +127,6 @@ def load_wrds_prices(csv_path, date_col, price_col):
         raise ValueError("Non-finite price values found.")
 
     return result
-
-
-def save_processed_prices(prices, output_path):
-    """
-    Save prices in the same date/price schema
-    used by the synthetic experiment.
-    """
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
-    frame = prices.rename_axis("date").reset_index()
-    frame.to_parquet(output_path, index=False)
-
-    return output_path
 
 
 def main():

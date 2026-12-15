@@ -1,4 +1,4 @@
-"""Checks for the additive price process and its caller."""
+"""Tests for the simulated price paths and seasonal drift."""
 import unittest
 from unittest.mock import patch
 
@@ -18,7 +18,7 @@ class SyntheticDataTests(unittest.TestCase):
                 random_walk(n_days=3, initial_price=100.), [101., 98., 99.])
 
     def test_seasonal_shift_restarts_each_month_and_scales_with_sigma(self):
-        # Weekday counts and seasonal shifts for January 2000.
+        # The weekday rule gives four drift dates in January 2000 and five in February.
         for sigma in (1., 2.):
             ordinary = random_walk(n_days=30, sigma=sigma, seed=7)
             seasonal = random_walk_seasonal(n_days=30, sigma=sigma, seed=7)
@@ -35,7 +35,7 @@ class SyntheticDataTests(unittest.TestCase):
         import datetime as dt
         dates = simulation_dates(1000)
         self.assertEqual(dates[0], pd.Timestamp("2000-01-03"))
-        self.assertEqual(set(dates.dayofweek), {0, 1, 2, 3})
+        self.assertEqual(set(dates.day_of_week), {0, 1, 2, 3})
         rng = Random(19)
         increments = []
         for date in dates.date:
